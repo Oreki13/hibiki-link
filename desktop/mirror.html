@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="id">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Hibiki Link · Mirror</title>
+    <link rel="stylesheet" href="/src/style.css" />
+    <link rel="stylesheet" href="/src/viewer.css" />
+    <script type="module" src="/src/viewer.ts"></script>
+  </head>
+  <body>
+    <header data-tauri-drag-region>
+      <div id="title-bar" class="row" data-tauri-drag-region>
+        <span class="dot"></span>
+        <h2 id="phone" data-tauri-drag-region>Hibiki Link</h2>
+        <span id="latency"></span>
+        <span id="resolution"></span>
+        <button class="square quiet" id="keyboard" aria-label="Keyboard PC" aria-pressed="false" hidden><span class="icon">keyboard</span></button>
+        <button class="square quiet" id="maximize" aria-label="Perbesar atau pulihkan"><span class="icon">crop_free</span></button>
+        <button class="square" id="close" aria-label="Hentikan dan tutup"><span class="icon">close</span></button>
+      </div>
+      <div id="pc-audio" class="row" hidden>
+        <button class="square quiet" id="sound" aria-label="Audio HP di PC" aria-pressed="false"><span class="icon" aria-hidden="true">volume_off</span></button>
+        <label for="volume">Volume PC</label>
+        <input id="volume" type="range" min="0" max="100" value="0" aria-valuetext="0%" />
+        <span id="volume-value" aria-hidden="true">0%</span>
+      </div>
+    </header>
+    <section>
+      <textarea id="typing" aria-label="Ketik di HP" autocomplete="off" autocapitalize="off" spellcheck="false" tabindex="-1" disabled></textarea>
+      <div id="keyboard-note" role="status" hidden></div>
+      <video muted autoplay playsinline disablepictureinpicture></video>
+      <div id="notice" role="status">
+        <span class="tile icon" aria-hidden="true">cast</span>
+        <h2 id="heading">Menyiapkan mirror…</h2>
+        <p id="hint"></p>
+        <button class="primary" id="retry" hidden>Mulai kembali</button>
+      </div>
+    </section>
+    <footer class="row">
+      <span class="icon" title="Pantau saja">visibility</span>
+      <span id="stats">Pantau saja</span>
+      <button id="stop" class="quiet">Hentikan</button>
+      <div id="keys" role="toolbar" aria-label="Tombol navigasi Android">
+        <button class="quiet" data-key="back"><span class="icon">arrow_back</span>Back</button>
+        <button class="quiet" data-key="home"><span class="icon">circle</span>Home</button>
+        <button class="quiet" data-key="recents"><span class="icon">crop_square</span>Recents</button>
+        <button class="quiet square" data-key="volume_down" aria-label="Turunkan volume HP" title="Turunkan volume HP"><span class="icon">volume_down</span></button>
+        <button class="quiet square" data-key="volume_up" aria-label="Naikkan volume HP" title="Naikkan volume HP"><span class="icon">volume_up</span></button>
+      </div>
+    </footer>
+  </body>
+</html>

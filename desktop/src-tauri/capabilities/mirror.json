@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "mirror",
+  "description": "Jendela khusus penampil layar Android.",
+  "windows": ["mirror-*"],
+  "permissions": ["core:window:allow-close", "core:window:allow-start-dragging", "core:window:allow-internal-toggle-maximize", "core:window:allow-toggle-maximize"]
+}

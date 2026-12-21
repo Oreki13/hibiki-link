@@ -1,0 +1,285 @@
+<!doctype html>
+<html lang="id">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Hibiki Link</title>
+    <link rel="stylesheet" href="/src/style.css" />
+    <link rel="stylesheet" href="/src/pairing.css" />
+    <script type="module" src="/src/main.ts"></script>
+  </head>
+  <body>
+    <aside>
+      <header class="brand row">
+        <span class="tile icon" aria-hidden="true">phonelink</span>
+        <div>
+          <div class="brand-name">Hibiki Link</div>
+          <p class="subtle">Lokal · Tanpa cloud</p>
+        </div>
+        <a class="action square" href="#pengaturan" aria-label="Pengaturan desktop" title="Pengaturan desktop">
+          <span class="icon" aria-hidden="true">settings</span>
+        </a>
+      </header>
+
+      <section class="device" aria-labelledby="connection-heading">
+        <header class="row between">
+          <h2 id="connection-heading">Status koneksi</h2>
+          <span id="active-count" class="badge offline">0 aktif</span>
+        </header>
+        <div id="connected" class="connection-list" hidden></div>
+        <p id="disconnected">HP belum terhubung.</p>
+      </section>
+
+      <nav aria-label="Menu utama desktop">
+        <a href="#daftar-perangkat">
+          <span class="icon" aria-hidden="true">devices</span>Daftar Perangkat
+          <span id="devices-count" class="nav-count">0</span>
+        </a>
+        <a href="#notifikasi" aria-current="page">
+          <span class="icon" aria-hidden="true">notifications</span>Notifikasi HP
+          <span id="count" aria-live="polite"></span>
+        </a>
+        <a href="#perangkat">
+          <span class="icon" aria-hidden="true">qr_code_2</span>Pairing QR
+        </a>
+        <button data-dialog="permissions">
+          <span class="icon" aria-hidden="true">help_outline</span>Panduan izin HP
+        </button>
+      </nav>
+
+      <footer class="row subtle">
+        <span class="icon" aria-hidden="true">lock</span>
+        Terenkripsi TLS · Berjalan di system tray
+      </footer>
+    </aside>
+
+    <main id="notifikasi" tabindex="-1">
+      <header class="page-header">
+        <div>
+          <h1>Notifikasi HP</h1>
+          <p id="notification-summary">Hubungkan HP untuk menyinkronkan notifikasi.</p>
+        </div>
+        <div class="row">
+          <a class="action" href="#perangkat">
+            <span class="icon" aria-hidden="true">qr_code_scanner</span>Tambah perangkat
+          </a>
+          <button id="clear" class="quiet" title="Sembunyikan dari daftar ini tanpa menghapus di HP">Bersihkan</button>
+        </div>
+      </header>
+
+      <div id="notification-devices" class="filters row" role="group" aria-label="Sumber notifikasi"></div>
+      <div class="filters row notification-types" role="group" aria-label="Jenis notifikasi">
+        <button data-filter="all" aria-pressed="true">Semua <span></span></button>
+        <button data-filter="chat" aria-pressed="false">Pesan <span></span></button>
+        <button data-filter="other" aria-pressed="false">Lainnya <span></span></button>
+      </div>
+
+      <section id="notifications" aria-label="Riwayat notifikasi masuk"></section>
+      <div id="empty" hidden>
+        <p role="status">Tidak ada notifikasi.</p>
+        <button id="restore" hidden>Tampilkan kembali</button>
+      </div>
+    </main>
+
+    <main id="daftar-perangkat" tabindex="-1" hidden>
+      <header class="page-header">
+        <div>
+          <h1>Daftar Perangkat</h1>
+          <p>Lihat koneksi, baterai HP, dan pengaturan mirror.</p>
+        </div>
+        <a class="action primary" href="#perangkat"><span class="icon" aria-hidden="true">qr_code_scanner</span>Tambah perangkat</a>
+      </header>
+      <section class="device-section" aria-labelledby="online-title">
+        <h2 id="online-title">Terhubung sekarang (<span id="online-count">0</span>)</h2>
+        <div id="online-devices" class="online-grid"></div>
+        <p id="no-online">Belum ada HP terhubung. Buka Hibiki Link di HP untuk menyambung.</p>
+        <p id="device-status" role="status" hidden></p>
+      </section>
+      <section class="device-section" aria-labelledby="offline-title">
+        <h2 id="offline-title">Tersimpan · Offline (<span id="offline-count">0</span>)</h2>
+        <div id="offline-devices" class="device-list"></div>
+        <p id="no-offline">Tidak ada perangkat tersimpan yang offline.</p>
+      </section>
+      <template id="connected-device-template">
+        <article class="device-card">
+          <header class="row">
+            <span class="tile icon" aria-hidden="true">smartphone</span>
+            <div class="device-card-title"><h3 class="title"></h3><p class="subtle" data-device-notifications>0 notifikasi aktif</p></div>
+            <span class="badge"></span>
+          </header>
+          <dl class="device-details">
+            <div><dt>Baterai HP</dt><dd class="row"><span class="icon" aria-hidden="true">battery_unknown</span><span data-battery></span></dd></div>
+            <div><dt>Transport</dt><dd data-transport></dd></div>
+            <div><dt data-address-label>Alamat lokal</dt><dd data-address></dd></div>
+          </dl>
+          <div class="row device-actions">
+            <a class="action primary" href="#mirror" data-mirror><span class="icon" aria-hidden="true">cast</span>Buka Mirror</a>
+            <button class="quiet revoke" data-disconnect>Putuskan</button>
+          </div>
+        </article>
+      </template>
+    </main>
+
+    <main id="perangkat" tabindex="-1" hidden>
+      <header class="page-header">
+        <div>
+          <h1>Perangkat &amp; pairing</h1>
+          <p>Pasangkan HP baru lewat kode QR lokal atau cabut akses perangkat yang tersimpan.</p>
+        </div>
+        <button id="refresh-qr"><span class="icon" aria-hidden="true">refresh</span>Buat ulang QR</button>
+      </header>
+
+      <div class="pairing-grid">
+        <section class="pairing-card" aria-labelledby="scan-title">
+          <header>
+            <h2 id="scan-title">Pindai dari HP Android</h2>
+            <p>Buka Hibiki Link di HP, lalu pilih Pindai QR.</p>
+          </header>
+          <canvas id="qr" role="img" aria-label="Kode QR sekali pakai untuk pairing" hidden></canvas>
+          <div class="verification" role="status">
+            <p id="pair-status">Buka aplikasi desktop untuk membuat QR.</p>
+            <output id="verify-code" hidden></output>
+            <div id="decisions" class="row" hidden>
+              <button class="revoke" id="deny">Tolak</button>
+              <button class="primary" id="approve">Kode cocok</button>
+            </div>
+            <span id="timer" class="subtle"></span>
+          </div>
+          <div class="local-address row">
+            <label for="local-ip" class="subtle">IP lokal</label>
+            <select id="local-ip"></select>
+          </div>
+        </section>
+
+        <section class="trusted" aria-labelledby="trusted-title">
+          <header class="row">
+            <h2 id="trusted-title" aria-live="polite">Perangkat tepercaya (<span id="trusted-count">0</span>)</h2>
+          </header>
+          <div class="device-list"></div>
+          <p id="no-devices">Belum ada perangkat tepercaya.</p>
+          <template id="device-template">
+            <article class="trusted-device">
+              <span class="tile icon" aria-hidden="true">smartphone</span>
+              <div>
+                <div class="row"><h3 class="title"></h3><span class="badge"></span></div>
+                <p></p>
+              </div>
+              <button class="quiet revoke">Cabut akses</button>
+            </article>
+          </template>
+          <div class="pairing-note row">
+            <span class="icon" aria-hidden="true">verified_user</span>
+            <p>Gunakan Wi-Fi yang sama. Jika ada beberapa alamat IP, pilih alamat adaptor jaringan PC yang terhubung ke HP. Setujui hanya jika kedua kode sama. Jangan bagikan QR.</p>
+          </div>
+          <div class="pairing-note row">
+            <span class="icon usb" aria-hidden="true">usb</span>
+            <p id="usb-status" role="status">Memeriksa ADB…</p>
+          </div>
+        </section>
+      </div>
+    </main>
+
+    <main id="mirror" tabindex="-1" hidden>
+      <header class="page-header">
+        <div class="row">
+          <a href="#daftar-perangkat" class="action square" aria-label="Kembali ke daftar perangkat"><span class="icon">arrow_back</span></a>
+          <div>
+            <div class="row">
+              <h1><span id="mirror-name"></span>Mirror &amp; Remote</h1>
+              <span class="badge" id="mirror-online" hidden><span class="dot"></span>Wi-Fi lokal</span>
+            </div>
+            <p>Pilih HP dan atur kualitas untuk jendela mirrornya.</p>
+          </div>
+        </div>
+        <div class="row">
+          <output id="target"></output>
+          <button id="open-mirror" class="primary" disabled><span class="icon">open_in_new</span>Buka Jendela Mirror</button>
+        </div>
+      </header>
+      <div class="mirror-content">
+        <section id="mirror-devices" class="setting-panel" hidden>
+          <label class="row between" for="mirror-device">Perangkat terhubung <select id="mirror-device"></select></label>
+        </section>
+        <section class="mirror-grid" aria-label="Detail koneksi">
+          <article><span class="subtle">Transport aktif</span><strong id="transport">Terputus</strong><p id="network-stat">Hubungkan HP</p></article>
+          <article><span class="subtle">Codec &amp; enkripsi</span><strong id="codec">WebRTC</strong><p id="encryption">DTLS-SRTP</p></article>
+          <article><span class="subtle">Kendali input</span><strong id="control-mode"></strong><p id="control-detail"></p></article>
+        </section>
+        <section class="stream-panel">
+          <header>
+            <h1>Konfigurasi Stream</h1>
+            <p>Stream hanya berjalan saat jendela mirror terbuka untuk menghemat baterai HP.</p>
+          </header>
+          <section>
+            <h2>Resolusi &amp; frame rate</h2>
+            <div class="mirror-grid" id="qualities" role="group" aria-label="Kualitas video"></div>
+            <p id="actual" class="subtle"></p>
+          </section>
+          <section>
+            <h2>Mode kendali</h2>
+            <div class="modes" id="modes" role="group" aria-label="Mode kendali">
+              <button data-mode="remote" disabled><span class="icon">touch_app</span><span>Mirror + Remote Control<small>Gunakan mouse, tombol navigasi, dan keyboard PC (Android 13+).</small></span></button>
+              <button data-mode="view" disabled><span class="icon">visibility</span><span>View-Only (Pantau Saja)<small>Tampilkan layar HP tanpa mengirim input sentuhan.</small></span></button>
+            </div>
+          </section>
+          <div class="mirror-note"><span class="icon">info</span><p id="mirror-note" role="status"></p></div>
+        </section>
+      </div>
+    </main>
+
+    <main id="pengaturan" tabindex="-1" hidden>
+      <header class="page-header">
+        <div class="row">
+          <a href="#notifikasi" class="action square" aria-label="Kembali ke hub"><span class="icon" aria-hidden="true">arrow_back</span></a>
+          <div><h1>Pengaturan Desktop</h1><p>Aplikasi, koneksi lokal, notifikasi, dan mirror.</p></div>
+        </div>
+        <span class="badge" id="settings-version" hidden></span>
+      </header>
+      <section class="setting-panel" aria-labelledby="desktop-settings-connection">
+        <h2 class="row" id="desktop-settings-connection"><span class="icon" aria-hidden="true">lan</span>Aplikasi &amp; Koneksi Lokal</h2>
+        <div class="setting-row"><div><strong>Minimalkan ke system tray</strong><p>Notifikasi tetap masuk saat dashboard ditutup.</p></div><span class="badge">Aktif</span></div>
+        <div class="setting-row"><div><strong>Prioritaskan kabel USB (ADB)</strong><p>HP mencoba kabel lebih dulu saat memulai koneksi.</p></div><span class="badge">Aktif</span></div>
+        <div class="setting-row"><div><strong>Port server lokal</strong><p>Koneksi WebSocket terenkripsi di jaringan lokal.</p></div><output id="settings-port">8443</output></div>
+        <div class="setting-row"><div><strong>Mulai otomatis saat Windows menyala</strong></div><span class="subtle">Belum tersedia</span></div>
+      </section>
+      <section class="setting-panel" aria-labelledby="desktop-settings-media">
+        <h2 class="row" id="desktop-settings-media"><span class="icon" aria-hidden="true">notifications_active</span>Notifikasi &amp; Mirror</h2>
+        <label class="setting-row" for="preview"><span><strong>Tampilkan isi pesan di dashboard dan popup</strong><small>Pengaturan isi yang dikirim ke PC dikelola di HP.</small></span><input class="setting-switch" type="checkbox" role="switch" id="preview" checked /></label>
+        <div class="setting-row"><div><strong>Dekode video (H.264)</strong><p>Mengikuti kemampuan pemutar dan perangkat.</p></div><span class="badge">Otomatis</span></div>
+        <label class="setting-row" for="mute-mirror"><span><strong>Senyapkan popup saat mirror aktif</strong><small>Popup dan bunyinya hanya disenyapkan untuk HP yang sedang ditampilkan. Notifikasi tetap masuk ke dashboard.</small></span><input class="setting-switch" type="checkbox" role="switch" id="mute-mirror" /></label>
+      </section>
+      <section class="setting-panel pairing-settings" aria-labelledby="desktop-settings-pairing">
+        <h2 class="row" id="desktop-settings-pairing"><span class="icon" aria-hidden="true">verified_user</span>Keamanan &amp; Pairing</h2>
+        <div class="setting-row"><div><strong>Perangkat tepercaya</strong><p>Cabut akses perangkat dari halaman pairing.</p></div><a class="action" href="#perangkat">Kelola Pairing</a></div>
+      </section>
+    </main>
+
+    <template id="notification">
+      <button class="notification">
+        <span class="tile icon" aria-hidden="true"></span>
+        <span>
+          <span class="title"></span>
+          <span class="notification-source badge" hidden></span>
+          <span class="message"></span>
+        </span>
+        <time></time>
+      </button>
+    </template>
+
+    <dialog id="info" aria-labelledby="dialog-title">
+      <form method="dialog" class="row">
+        <h2 id="dialog-title"></h2>
+        <button class="square quiet" aria-label="Tutup"><span class="icon" aria-hidden="true">close</span></button>
+      </form>
+      <p id="description"></p>
+    </dialog>
+    <dialog id="revoke-dialog" aria-labelledby="revoke-title" aria-describedby="revoke-detail">
+      <h2 id="revoke-title">Cabut akses perangkat?</h2>
+      <p id="revoke-detail"></p>
+      <form method="dialog" class="row">
+        <button value="cancel" autofocus>Batal</button>
+        <button class="revoke" value="revoke">Cabut akses</button>
+      </form>
+    </dialog>
+  </body>
+</html>

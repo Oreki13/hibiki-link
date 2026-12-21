@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="remote_control_description">Mengizinkan PC tepercaya mengetuk, menggeser, menekan tombol navigasi, dan mengetik di kolom aktif (Android 13+) selama mirror berjalan. Setiap sesi tetap perlu persetujuan di aplikasi Hibiki Link. Layanan ini tidak membaca isi layar.</string>
+</resources>

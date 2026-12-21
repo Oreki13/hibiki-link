@@ -1,0 +1,75 @@
+#perangkat { container-type: inline-size; }
+.pairing-grid {
+  display: grid;
+  grid-template-columns: 320px minmax(0, 1fr);
+  align-items: start;
+  gap: 24px;
+}
+
+.pairing-card, .trusted, .device-list {
+  display: grid;
+  gap: 16px;
+}
+
+.pairing-card, .trusted-device, .pairing-note {
+  padding: 16px;
+  background: var(--low);
+  border: var(--border);
+  border-radius: 6px;
+  font: 12px/18px "DM Sans";
+}
+
+.pairing-card { padding: 24px; text-align: center; }
+.pairing-card header p, .trusted-device p { margin-top: 4px; }
+#qr {
+  justify-self: center;
+  width: min(100%, 264px);
+  image-rendering: pixelated;
+  border-radius: 6px;
+}
+#decisions { justify-content: center; }
+#local-ip { color-scheme: dark; border: var(--border); background: var(--container); padding: 6px; border-radius: 4px; }
+#device-name, #pair-status, .trusted-device h3 { overflow-wrap: anywhere; }
+
+.verification, .pairing-note {
+  border: var(--border);
+  background: var(--container);
+  border-radius: 4px;
+}
+.verification { display: grid; gap: 4px; padding: 8px; }
+#verify-code { font: 600 24px/30px "Fira Code", monospace; color: var(--primary); }
+.local-address { padding-top: 4px; border-top: var(--border); }
+.local-address code { font: 500 13px/18px "Fira Code", monospace; }
+.local-address, .trusted header { justify-content: space-between; }
+
+.device-list { gap: 8px; }
+.trusted-device {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  gap: 16px;
+  align-items: start;
+}
+.trusted-device h3 { margin: 0; }
+.trusted-device .row, .trusted header { flex-wrap: wrap; }
+.trusted-device .tile { color: var(--secondary); }
+.trusted-device.online .tile { background: var(--green); color: var(--primary); }
+.badge.offline { background: var(--high); color: var(--secondary); }
+.revoke, .revoke:hover:enabled { color: var(--error); }
+.revoke:focus-visible { outline-color: var(--error); }
+.trusted-device .revoke { padding-block: 4px; }
+.pairing-note { align-items: start; }
+.pairing-note .icon { margin-top: 1px; color: var(--primary); }
+#revoke-dialog { padding-top: 24px; }
+#revoke-dialog form { justify-content: end; margin-top: 24px; }
+
+@container (width < 790px) {
+  .pairing-grid { grid-template-columns: 280px 1fr; gap: 16px; }
+  .pairing-card { padding: 16px; }
+  .trusted-device { grid-template-columns: auto 1fr; gap: 8px 12px; }
+  .trusted-device .revoke { grid-column: 2; justify-self: start; margin-left: -8px; }
+}
+
+@container (width < 610px) {
+  .pairing-grid { grid-template-columns: 1fr; gap: 24px; }
+  .verification, .local-address { justify-self: center; width: min(100%, 300px); }
+}

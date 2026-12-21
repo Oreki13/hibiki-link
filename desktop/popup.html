@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="id">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Notifikasi Hibiki Link</title>
+    <link rel="stylesheet" href="/src/style.css" />
+    <link rel="stylesheet" href="/src/popup.css" />
+    <script type="module" src="/src/popup.ts"></script>
+  </head>
+  <body>
+    <article id="card" role="alert" aria-labelledby="sender" aria-describedby="message" hidden>
+      <header class="row">
+        <span class="brand icon" aria-hidden="true">link</span>
+        <span class="brand-name">Hibiki Link</span>
+        <span class="separator" aria-hidden="true">·</span>
+        <span id="source" class="source"><span class="dot"></span><span id="source-name"></span></span>
+        <time id="time"></time>
+        <button type="button" class="close" data-close aria-label="Tutup notifikasi"><span class="icon" aria-hidden="true">close</span></button>
+      </header>
+      <div class="content">
+        <div class="row top">
+          <span id="app-icon" class="app icon" aria-hidden="true">notifications</span>
+          <div class="text">
+            <div class="row heading">
+              <p id="sender"></p>
+              <span id="app-name"></span>
+            </div>
+            <p id="message"></p>
+          </div>
+        </div>
+        <div class="row actions">
+          <button type="button" id="open" class="primary"><span id="open-icon" class="icon" aria-hidden="true">cast</span><span id="open-label">Buka Mirror</span></button>
+          <button type="button" data-close>Tutup</button>
+        </div>
+      </div>
+      <div class="countdown" aria-hidden="true"><div id="progress"></div></div>
+    </article>
+  </body>
+</html>

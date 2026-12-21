@@ -1,0 +1,10 @@
+<resources>
+    <color name="surface">#141311</color>
+    <color name="icon_background">#102E36</color>
+
+    <style name="NormalTheme" parent="@android:style/Theme.Black.NoTitleBar">
+        <item name="android:windowBackground">@color/surface</item>
+    </style>
+
+    <style name="LaunchTheme" parent="NormalTheme" />
+</resources>

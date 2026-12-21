@@ -1,0 +1,318 @@
+@font-face {
+  font-family: "DM Sans";
+  src: url("@fontsource-variable/dm-sans/files/dm-sans-latin-wght-normal.woff2");
+  font-weight: 100 1000;
+}
+
+@font-face {
+  font-family: Outfit;
+  src: url("@fontsource-variable/outfit/files/outfit-latin-wght-normal.woff2");
+  font-weight: 100 900;
+}
+
+@font-face {
+  font-family: "Fira Code";
+  src: url("@fontsource-variable/fira-code/files/fira-code-latin-wght-normal.woff2");
+  font-weight: 300 700;
+}
+
+@font-face {
+  font-family: "Material Symbols Outlined";
+  src: url("@material-symbols/font-400/material-symbols-outlined.woff2");
+  font-display: block;
+}
+
+:root {
+  color-scheme: dark;
+  --surface: #141311;
+  --low: #1d1b19;
+  --container: #211f1d;
+  --high: #2b2a27;
+  --text: #e6e2de;
+  --secondary: #bbcac0;
+  --muted: #85948b;
+  --border: 1px solid #3c4a42;
+  --primary: #5af0b3;
+  --on-primary: #003825;
+  --green: #1c503a;
+  --amber: #ffd16d;
+  --error: #ffb4ab;
+  font: 14px/20px "DM Sans", sans-serif;
+  color: var(--text);
+  background: var(--surface);
+  accent-color: var(--primary);
+  font-variant-numeric: tabular-nums;
+}
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body, h1, h2, p, dl, dd { margin: 0; }
+p, dd { color: var(--secondary); }
+h1 { font: 600 24px/30px Outfit; letter-spacing: -0.2px; }
+h2, .title { font: 500 16px/22px Outfit; }
+.subtle, time, dt { color: var(--muted); font: 12px/18px "DM Sans"; }
+.row { display: flex; align-items: center; gap: 8px; }
+
+.icon {
+  font: 400 16px/1 "Material Symbols Outlined";
+  letter-spacing: normal;
+  white-space: nowrap;
+  overflow: hidden;
+  flex: none;
+  width: 1em;
+  height: 1em;
+}
+
+button, nav a, .action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 8px 16px;
+  border: var(--border);
+  border-radius: 4px;
+  color: var(--text);
+  background: var(--container);
+  font: 500 14px/20px "DM Sans";
+  text-decoration: none;
+  cursor: pointer;
+  transition: background-color 100ms ease-out, color 100ms ease-out;
+}
+
+button:hover:enabled, nav a:hover, .action:hover { background: var(--high); color: var(--text); }
+button:disabled { opacity: 0.55; cursor: default; }
+:is(button, a, input):focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.quiet { padding: 8px; background: transparent; border: 0; color: var(--secondary); }
+.square { width: 36px; height: 36px; padding: 0; margin-left: auto; }
+.primary, [aria-pressed="true"], #count {
+  color: var(--on-primary);
+  background: var(--primary);
+  border: 0;
+}
+.primary:hover:enabled, [aria-pressed="true"]:hover:enabled {
+  color: var(--on-primary);
+  background: #34d399;
+}
+
+body { display: grid; grid-template-columns: 300px minmax(0, 1fr); }
+aside, main {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+aside {
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  overflow: auto;
+  padding: 24px;
+  background: var(--low);
+  border-right: var(--border);
+}
+
+.tile {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  background: var(--high);
+  border-radius: 4px;
+}
+
+.brand .tile { width: 36px; height: 36px; border: var(--border); }
+.brand .tile, .chat { background: var(--green); color: var(--primary); }
+.brand-name, dialog h2 { font: 600 18px/24px Outfit; }
+
+.device, .notification, dialog {
+  border: var(--border);
+  border-radius: 6px;
+  padding: 16px;
+}
+
+.device {
+  display: grid;
+  gap: 16px;
+  background: var(--container);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.device p, .page-header p, .message { margin-top: 4px; }
+.dot { width: 10px; height: 10px; border-radius: 50%; background: var(--primary); }
+dl {
+  display: grid;
+  gap: 4px;
+  padding: 8px;
+  border: var(--border);
+  border-radius: 4px;
+  background: var(--low);
+}
+
+dd { font: 500 13px/18px "Fira Code", monospace; }
+.badge, #count, .filters button {
+  font: 500 12px/16px "DM Sans";
+  letter-spacing: 0.2px;
+}
+
+.badge, #count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 4px 8px;
+  border-radius: 999px;
+}
+
+.badge { background: var(--green); color: #8cc1a5; }
+.badge .dot { width: 8px; height: 8px; }
+#count, .nav-count { margin-left: auto; min-width: 24px; padding: 4px; text-align: center; }
+.nav-count { border-radius: 999px; background: var(--container); }
+nav { display: grid; gap: 4px; }
+nav > :is(a, button) { justify-content: start; }
+nav button, nav a:not([aria-current]) { border-color: transparent; background: transparent; color: var(--secondary); }
+nav button:hover:enabled, nav a:not([aria-current]):hover { background: var(--container); color: var(--text); }
+nav [aria-current] { background: var(--high); }
+nav [aria-current] .icon, footer .icon, .latency { color: var(--primary); }
+footer { margin-top: auto; border-top: var(--border); padding-top: 16px; }
+
+main { width: 100%; max-width: 896px; padding: 32px; outline: none; }
+.page-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 16px;
+  border-bottom: var(--border);
+  padding-bottom: 16px;
+}
+
+.filters { flex-wrap: wrap; }
+.filters button { padding: 4px 16px; gap: 3px; }
+.filters [aria-pressed="false"] { color: var(--secondary); }
+#notifications { display: grid; gap: 8px; }
+.notification {
+  width: 100%;
+  background: var(--low);
+  align-items: flex-start;
+  gap: 16px;
+  text-align: left;
+  font-weight: 400;
+}
+
+.notification:hover:enabled { background: var(--container); }
+.usb { color: var(--amber); }
+.message { display: block; color: var(--secondary); text-wrap: pretty; }
+.notification > span:nth-child(2) { min-width: 0; overflow-wrap: anywhere; }
+.notification .message { white-space: pre-line; }
+#description, #dialog-title { overflow-wrap: anywhere; }
+time { margin-left: auto; flex: none; }
+#empty { display: grid; justify-items: center; padding: 32px 0; gap: 16px; }
+
+dialog {
+  background: var(--low);
+  color: var(--text);
+  width: min(420px, 90vw);
+  padding: 16px 24px 24px;
+}
+dialog::backdrop { background: rgb(0 0 0 / 58%); }
+dialog p { margin-top: 12px; white-space: pre-line; }
+label, input { cursor: pointer; }
+input { width: 16px; height: 16px; margin: 0; }
+
+.between { justify-content: space-between; }
+.connection-list, .device-section { display: grid; gap: 12px; }
+.connection-row {
+  justify-content: space-between;
+  padding-top: 8px;
+  border-top: var(--border);
+  color: var(--text);
+  text-decoration: none;
+}
+.connection-row:hover { color: var(--primary); }
+.connection-row > :first-child, .device-card h3 { overflow-wrap: anywhere; }
+.badge { flex: none; white-space: nowrap; }
+.badge.cable { background: #3b301e; color: var(--amber); }
+.online-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 16px; }
+.device-card, .setting-panel {
+  min-width: 0;
+  padding: 16px;
+  border: var(--border);
+  border-radius: 6px;
+  background: var(--low);
+}
+.device-card { display: grid; gap: 16px; }
+.device-card header { flex-wrap: wrap; }
+.device-card .tile, .setting-panel h2 .icon { color: var(--primary); }
+.device-card .tile { background: var(--green); }
+.device-card header .badge { margin-left: auto; }
+.device-card-title { min-width: 0; }
+.device-card h3 { margin: 0; }
+.device-details {
+  display: grid;
+  gap: 6px;
+  padding: 12px;
+  background: var(--container);
+}
+.device-details > div { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.device-details dd { text-align: right; overflow-wrap: anywhere; }
+.device-details dd:has(.charging) { color: var(--primary); }
+.device-actions { flex-wrap: wrap; }
+#device-status { color: var(--error); }
+.notification-source { margin-inline: 6px; padding-block: 0; }
+.notification-types button { padding-block: 2px; }
+.setting-panel { display: grid; gap: 12px; }
+.setting-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding-top: 12px;
+  border-top: var(--border);
+}
+.setting-row p, .setting-row small { display: block; color: var(--secondary); font-size: 12px; }
+.setting-row > :last-child { flex: none; }
+.setting-row output, #mirror-device {
+  padding: 6px 8px;
+  border: var(--border);
+  border-radius: 4px;
+  background: var(--container);
+  color: var(--text);
+}
+#mirror-device { max-width: 65%; font: inherit; }
+.setting-switch {
+  appearance: none;
+  display: grid;
+  align-items: center;
+  width: 38px;
+  height: 22px;
+  padding: 2px;
+  border: var(--border);
+  border-radius: 12px;
+  background: var(--high);
+}
+.setting-switch::before {
+  content: "";
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--secondary);
+}
+.setting-switch:checked { background: var(--green); border-color: var(--primary); }
+.setting-switch:checked::before { justify-self: end; background: var(--primary); }
+
+@media (max-width: 940px) {
+  main { padding: 24px; gap: 16px; }
+}
+
+@media (max-width: 739px) {
+  body { grid-template-columns: 1fr; }
+  aside { position: static; height: auto; border: 0; border-bottom: var(--border); }
+  main, aside { padding: 16px; gap: 16px; }
+  .notification { padding: 12px; gap: 8px; }
+  .filters button { padding-inline: 10px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  button, nav a, .action { transition: none; }
+}
