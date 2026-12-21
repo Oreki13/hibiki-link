@@ -55,13 +55,14 @@ void main() {
     await wifi.invokeMethod('approve', state.request);
     await waitFor('connected');
     final desktop = state.devices.single;
-    if (const bool.fromEnvironment('MIRROR_TEST')) {
+    const mirror = bool.fromEnvironment('MIRROR_TEST');
+    const audio = bool.fromEnvironment('AUDIO_TEST');
+    const denied = bool.fromEnvironment('AUDIO_DENIED_TEST');
+    if (mirror) {
       for (var i = 0; i < 250 && state.mirror == null; i++) {
         await tester.pump(const Duration(milliseconds: 100));
       }
       expect(state.mirror, isNotNull);
-      const audio = bool.fromEnvironment('AUDIO_TEST');
-      const denied = bool.fromEnvironment('AUDIO_DENIED_TEST');
       if (audio || denied) expect(state.audio, 'available');
       await wifi.invokeMethod(
         audio || denied ? 'shareScreenAudio' : 'shareScreen',
@@ -200,6 +201,10 @@ void main() {
     await waitFor('idle');
     await wifi.invokeMethod('connect', desktop.id);
     await waitFor('connected');
+    if (mirror) {
+      expect(state.quickMirror, isTrue);
+      if (audio || denied) expect(state.mirrorAudio, audio && !denied);
+    }
     await tester.pump(const Duration(milliseconds: 500));
     await wifi.invokeMethod('forget', desktop.id);
     await waitFor('idle');

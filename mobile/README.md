@@ -50,9 +50,9 @@ Setelah memilih **Buka mirror → Buka Jendela Mirror** di PC, buka Hibiki Link 
 
 Setelah mirror berhasil, permintaan berikutnya dari PC yang sama langsung membuka dialog izin Android saat Hibiki Link ada di depan. Jika aplikasi di latar belakang, buka Hibiki Link di HP. Android tetap meminta konfirmasi untuk setiap sesi baru. **Lupakan** menghapus preferensi ini bersama data PC.
 
-Pintasan ini hanya membagikan layar. Untuk memilih audio, matikan **Pengaturan → Privasi & Mirror → Langsung buka izin Android** saat PC terhubung sebelum meminta mirror lagi.
+Di Android 10+, **Sertakan audio HP** aktif secara default jika PC mendukung audio, termasuk untuk PC yang pernah memakai mirror versi lama. Matikan sebelum memilih **Bagikan layar** jika hanya ingin berbagi video. Hibiki Link mengingat pilihan ini per PC untuk Wi-Fi dan USB.
 
-Di Android 10+, aktifkan **Sertakan audio HP** sebelum memilih **Bagikan layar** untuk meneruskan media dan game dalam sesi ini. Android menampilkan izin mikrofon karena API audio internal memerlukan `RECORD_AUDIO`. Hibiki Link hanya mengambil audio pemutaran lewat proyeksi layar. Jika izin ditolak, layar tetap dibagikan. Pilihan audio kembali mati untuk setiap sesi baru.
+Jika perlu, Android meminta izin mikrofon karena API audio internal memerlukan `RECORD_AUDIO`. Hibiki Link hanya mengambil audio pemutaran lewat proyeksi layar. Jika izin ditolak dan layar tetap dibagikan, audio akan dimatikan untuk PC ini. Untuk mengaktifkannya kembali, buka **Pengaturan → Privasi & Mirror → Sertakan audio HP** saat PC terhubung. Di bagian yang sama, matikan **Langsung buka izin Android** jika ingin meninjau setiap permintaan di Hibiki Link.
 
 Suara aplikasi lain dalam profil yang sama juga bisa terdengar. Panggilan dan aplikasi yang melarang capture tidak ikut terdengar. Tombol speaker di PC hanya mengatur pemutaran di PC.
 

@@ -73,7 +73,7 @@ Di HP, pilih **Hubungkan**. Aplikasi mencoba kabel lebih dulu lalu Wi-Fi. Pairin
 
 Pilih **Buka mirror** di kartu HP, pilih batas kualitas, lalu **Buka Jendela Mirror**. Buka Hibiki Link di HP, ketuk **Bagikan layar** jika diminta dan setujui dialog Android untuk seluruh layar. Media dikirim langsung tanpa disimpan.
 
-Setelah mirror pertama berhasil, Hibiki Link langsung membuka dialog Android tanpa audio untuk PC yang sama. Untuk memilih audio lagi, matikan **Pengaturan → Privasi & Mirror → Langsung buka izin Android** di Hibiki Link pada HP sebelum meminta mirror.
+Setelah mirror pertama berhasil, Hibiki Link langsung membuka dialog izin Android untuk PC yang sama. Di Android 10+, audio aktif secara default. HP mengingat pilihan audio per PC untuk Wi-Fi dan USB. Ubah pilihan ini di **Pengaturan → Privasi & Mirror → Sertakan audio HP** pada HP sebelum meminta mirror lagi.
 
 Untuk memantau beberapa HP, ulangi langkah tersebut dari kartu masing-masing. Setiap HP memberi izin capture sendiri dan tampil di jendela terpisah. Membuka mirror lagi untuk sesi yang sama memfokuskan jendela yang sudah ada. Menutup satu jendela hanya menghentikan mirror HP tersebut. Kualitas dan mode kendali dipilih per HP.
 

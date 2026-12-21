@@ -61,9 +61,11 @@ Hibiki meminta seluruh layar untuk setiap mode mirror. Di Android 14+, gunakan `
 2. Pilih satu jalur encoding. Pada Wi-Fi, integrasikan sumber frame dengan WebRTC dan biarkan WebRTC mengatur encoder. Pada USB, gunakan Surface input MediaCodec dengan output H.264. Pastikan hanya satu komponen yang memiliki proyeksi.
 3. Saat pengguna berhenti, izin dicabut, desktop terputus atau `onStop()` dipanggil, blokir input, lepaskan encoder, Surface, display dan proyeksi. Hentikan hanya service capture. Pada Android 15 QPR1+, layar terkunci otomatis menghentikan proyeksi.
 
-### Audio saat mirror Wi-Fi
+### Audio saat mirror Wi-Fi dan USB
 
-Pintasan langsung ke izin Android hanya meminta video. Pada sesi pertama atau ketika pintasan dimatikan, tawarkan **Sertakan audio HP** dalam keadaan mati di Android 10+ jika desktop mendukung audio. Jika dipilih, minta `RECORD_AUDIO` sebelum dialog layar. Gunakan [AudioPlaybackCapture](https://developer.android.com/media/platform/av-capture) dengan proyeksi yang sama untuk media dan game yang mengizinkan capture dalam profil pengguna yang sama.
+Di Android 10+ jika desktop mendukung audio, gunakan preferensi **Sertakan audio HP** per PC untuk alur manual dan pintasan. Nilai awalnya aktif, termasuk untuk PC lama yang belum punya preferensi audio. Jika aktif dan izin belum diberikan, minta `RECORD_AUDIO` sebelum dialog layar. Saat proyeksi berhasil dimulai, simpan pilihan audio untuk PC tersebut. Simpan nonaktif bila izin audio ditolak. Sesi tanpa dukungan audio tidak mengubah pilihan. Hapus kedua preferensi saat PC dilupakan.
+
+Gunakan [AudioPlaybackCapture](https://developer.android.com/media/platform/av-capture) dengan proyeksi yang sama untuk media dan game yang mengizinkan capture dalam profil pengguna yang sama.
 
 Nonaktifkan perekam mikrofon bawaan WebRTC. Masukkan PCM mono 48 kHz langsung dari AudioRecord ke WebRTC. Jika izin ditolak atau sumber tidak tersedia, lanjutkan video saja. Lepaskan audio bersama proyeksi.
 

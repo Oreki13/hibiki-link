@@ -72,13 +72,25 @@ class SettingsPage extends StatelessWidget {
             SwitchListTile(
               title: const Text('Langsung buka izin Android'),
               subtitle: Text(
-                'Untuk ${state.peer!.name}, minta izin berbagi seluruh layar tanpa audio. Matikan untuk memilih audio sebelum mirror.',
+                'Lewati tombol Bagikan layar untuk ${state.peer!.name}. Android tetap meminta izin setiap sesi.',
               ),
               value: state.quickMirror!,
               onChanged: (_) =>
                   wifi.invokeMethod('toggleQuickMirror', state.peer!.id),
             ),
             const Divider(height: 1),
+            if (state.mirrorAudio case final enabled?) ...[
+              SwitchListTile(
+                title: const Text('Sertakan audio HP'),
+                subtitle: Text(
+                  'Teruskan audio media dan game ke ${state.peer!.name} pada mirror berikutnya. Media di HP akan dibisukan.',
+                ),
+                value: enabled,
+                onChanged: (_) =>
+                    wifi.invokeMethod('toggleMirrorAudio', state.peer!.id),
+              ),
+              const Divider(height: 1),
+            ],
           ],
           ListTile(
             leading: const Icon(Icons.notifications_active_outlined),

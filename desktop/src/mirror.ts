@@ -63,7 +63,7 @@ export function renderMirror(phone: Phone | null, name: string) {
       : "Mirror belum tersedia. Pastikan aplikasi HP sudah diperbarui dan mendukung WebRTC.";
     return;
   }
-  note.textContent = "Setujui berbagi seluruh layar di HP. Untuk memilih audio di Android 10+, matikan Langsung buka izin Android di Pengaturan HP → Privasi & Mirror.";
+  note.textContent = "Setujui berbagi seluruh layar di HP. Di Android 10+, atur audio untuk mirror berikutnya di Hibiki Link → Pengaturan → Privasi & Mirror.";
   function choose() {
     const target = label(selected(phone!));
     el("target").textContent = target;

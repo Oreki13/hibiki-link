@@ -18,6 +18,7 @@ class WifiState {
       request = data['request'],
       mirror = data['mirror'],
       quickMirror = data['quickMirror'],
+      mirrorAudio = data['mirrorAudio'],
       sharing = data['sharing'] == true,
       audio = data['audio'],
       control = data['control'],
@@ -30,7 +31,7 @@ class WifiState {
 
   final String phase;
   final bool access, content, sharing, remote;
-  final bool? quickMirror;
+  final bool? quickMirror, mirrorAudio;
   final Set<String> allowed;
   final String? code, request, error, mirror, control, audio, transport;
   final String? deviceName, appVersion;
