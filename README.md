@@ -64,6 +64,8 @@ Jalankan pemeriksaan berikut dari direktori masing-masing aplikasi.
 | `desktop/` | `npm run build` dan `cargo test --locked --manifest-path src-tauri/Cargo.toml` |
 | `mobile/` | `flutter analyze` dan `flutter test` |
 
+[GitHub Actions](.github/workflows/ci.yml) menjalankan pemeriksaan yang sama dan build APK debug pada setiap pull request. Uji dengan HP, emulator, atau popup Windows tetap dijalankan manual.
+
 Jika format pesan berubah, perbarui [protokol bersama](docs/04-protokol-bersama.md) dan kedua implementasi dalam perubahan yang sama. Ikuti [panduan uji lintas aplikasi](mobile/README.md#uji-lintas-aplikasi) untuk memeriksa pairing dengan emulator.
 
 Sebelum mengirim perubahan, tinjau `git diff --cached`. Jangan sertakan kunci penandatanganan, data pairing, kode QR aktif, atau isi notifikasi pribadi dalam commit, tangkapan layar, maupun laporan masalah.
