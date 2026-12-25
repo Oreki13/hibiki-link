@@ -10,6 +10,8 @@ header { border-bottom: var(--border); }
 #resolution { margin-left: auto; color: var(--secondary); }
 .square { width: 32px; height: 32px; margin: 0; flex: none; }
 #pc-audio { margin-top: 6px; font-size: 12px; }
+#control-warning { margin-top: 8px; font-size: 12px; line-height: 1.4; color: var(--amber); }
+#dismiss-warning { margin-left: auto; }
 #volume { flex: 1; min-width: 0; margin: 0; }
 #volume-value { min-width: 4ch; text-align: right; font-variant-numeric: tabular-nums; }
 #stop, #close { color: var(--error); }

@@ -19,6 +19,7 @@
   "bundle": {
     "active": true,
     "targets": ["nsis"],
+    "resources": ["vendor/scrcpy/LICENSE", "vendor/scrcpy/README.md"],
     "icon": ["icons/icon.ico"]
   }
 }

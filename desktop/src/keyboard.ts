@@ -30,7 +30,7 @@ export function remoteKeyboard(send: (type: string, payload: object) => void) {
     toggle.setAttribute("aria-pressed", String(enabled));
     toggle.title = !toggle.disabled ? !enabled ? "Aktifkan keyboard PC"
       : !editor ? "Pilih kolom teks di HP · Klik untuk menonaktifkan keyboard"
-      : "Keyboard aktif · Klik untuk menonaktifkan" : "Keyboard memerlukan Android 13+ dan Hibiki Link terbaru";
+      : "Keyboard aktif · Klik untuk menonaktifkan" : "Keyboard memerlukan Android 13+ dan Aksesibilitas Hibiki Link";
     if (enabled && editor) focus();
   }
 

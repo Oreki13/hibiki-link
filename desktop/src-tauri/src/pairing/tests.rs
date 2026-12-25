@@ -158,7 +158,9 @@ async fn emulator_pairing() -> Result<()> {
     let fixture = "target/emulator-qr.json";
     let check_notifications = std::env::var_os("HIBIKI_TEST_NOTIFICATIONS").is_some();
     let check_mirror = std::env::var_os("HIBIKI_TEST_MIRROR").is_some();
-    let check_audio = check_mirror && std::env::var_os("HIBIKI_TEST_AUDIO").is_some();
+    let check_adb = check_mirror && std::env::var_os("HIBIKI_TEST_ADB").is_some();
+    let check_audio =
+        check_adb || (check_mirror && std::env::var_os("HIBIKI_TEST_AUDIO").is_some());
     let check_control = check_mirror && std::env::var_os("HIBIKI_TEST_CONTROL").is_some();
     let check_battery = std::env::var_os("HIBIKI_TEST_BATTERY").is_some();
     // The same run over ADB reverse: the app tries the cable before 10.0.2.2.
@@ -193,7 +195,7 @@ async fn emulator_pairing() -> Result<()> {
         fs::write(
             fixture,
             json!({"TEST_QR":STANDARD.encode(bytes),"NOTIFY_TEST":check_notifications,
-                "MIRROR_TEST":check_mirror,"CONTROL_TEST":check_control,"AUDIO_TEST":check_audio})
+                "MIRROR_TEST":check_mirror,"CONTROL_TEST":check_control,"AUDIO_TEST":check_audio,"ADB_TEST":check_adb})
             .to_string(),
         )?;
     }
@@ -291,9 +293,15 @@ fn check_viewer(shared: Shared, id: &str) -> Result<()> {
     let (tx, rx) = std::sync::mpsc::channel();
     let rotate = std::env::var_os("HIBIKI_TEST_ROTATION").is_some();
     let control = std::env::var_os("HIBIKI_TEST_CONTROL").is_some();
-    let audio = std::env::var_os("HIBIKI_TEST_AUDIO").is_some();
+    let adb = std::env::var_os("HIBIKI_TEST_ADB").is_some();
+    let audio = adb || std::env::var_os("HIBIKI_TEST_AUDIO").is_some();
     // USB has no WebRTC stats: the phone reports its encoder, and audio arrives as PCM.
-    let (latency_line, audio_line) = if std::env::var_os("HIBIKI_TEST_USB").is_some() {
+    let (latency_line, audio_line) = if adb && std::env::var_os("HIBIKI_TEST_ADB_NETWORK").is_some()
+    {
+        ("ADB Wi-Fi", "audio pcm · diterima")
+    } else if adb {
+        ("scrcpy", "audio pcm · diterima")
+    } else if std::env::var_os("HIBIKI_TEST_USB").is_some() {
         ("Encoder", "audio pcm · diterima")
     } else {
         ("antrian kirim", "audio opus · diterima")
@@ -369,6 +377,9 @@ fn check_viewer(shared: Shared, id: &str) -> Result<()> {
                 .unwrap_or(0)
                 .min(row[1].as_u64().unwrap_or(0));
             let live = edge > 480 && row[2].as_u64().unwrap_or(0) > 0 && row[3] == "live";
+            // scrcpy rounds the long edge and aligns the frame for the codec
+            // (e.g. 478 x 1066 for a 1080 x 2400 display at the 480p preset).
+            let low_quality = edge == 480 || (adb && (472..480).contains(&edge));
             if step == 1 && live {
                 ensure!(row[8] == audio, "unexpected audio track");
                 if audio {
@@ -389,7 +400,7 @@ fn check_viewer(shared: Shared, id: &str) -> Result<()> {
                     const send=(type,x,y,ms)=>setTimeout(()=>v.dispatchEvent(new PointerEvent(type, {bubbles:true,
                       pointerId:1, button:0, clientX:r.left+(r.width-w)/2+x*w, clientY:r.top+(r.height-h)/2+y*h})), ms);
                     send("pointerdown",.25,.75,0); send("pointerup",.25,.75,80);
-                    send("pointerdown",.5,.7,1000); send("pointerup",.5,.3,1400);
+                    send("pointerdown",.5,.7,1000); send("pointermove",.5,.5,1200); send("pointerup",.5,.3,1400);
                     setTimeout(()=>document.querySelector("[data-key=back]").click(), 2500);
                 })()"##)?;
                 touched = true;
@@ -416,11 +427,16 @@ fn check_viewer(shared: Shared, id: &str) -> Result<()> {
                     setTimeout(()=>press("Enter"), 700);
                 })()"##)?;
                 typed = true;
-            } else if step == 1 && live && (!control || (typed && row[7] == false)) {
+            } else if step == 1
+                && live
+                && (!control
+                    || (typed && row[7] == false)
+                    || (adb && touched && row[5] == "denied"))
+            {
                 dashboard.eval("document.querySelector('#qualities button:last-child').click()")?;
                 step = 2;
             } else if step == 2
-                && edge == 480
+                && low_quality
                 && value.contains("Mbps")
                 // The latency line is filled from both sides; "?" means the phone sent no value.
                 && row[6]
@@ -435,7 +451,7 @@ fn check_viewer(shared: Shared, id: &str) -> Result<()> {
                     window.eval("document.querySelector('#stop').click()")?;
                     step = 3;
                 }
-            } else if step == 4 && edge == 480 && row[0].as_u64() > row[1].as_u64() {
+            } else if step == 4 && low_quality && row[0].as_u64() > row[1].as_u64() {
                 println!("Turn off the emulator display");
                 step = 5;
             } else if step == 5 && edge == 0 && value.contains("dihentikan") {

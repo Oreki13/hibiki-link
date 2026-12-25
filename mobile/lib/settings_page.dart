@@ -72,7 +72,7 @@ class SettingsPage extends StatelessWidget {
             SwitchListTile(
               title: const Text('Langsung buka izin Android'),
               subtitle: Text(
-                'Lewati tombol Bagikan layar untuk ${state.peer!.name}. Android tetap meminta izin setiap sesi.',
+                'Izinkan mirror langsung lewat ADB untuk ${state.peer!.name}. Tanpa ADB, langsung buka izin Android. Matikan untuk selalu meninjau permintaan.',
               ),
               value: state.quickMirror!,
               onChanged: (_) =>
@@ -123,7 +123,9 @@ class SettingsPage extends StatelessWidget {
             leading: const Icon(Icons.touch_app_outlined),
             title: const Text('Kendali dari desktop'),
             subtitle: Text(
-              state.remote ? 'Aksesibilitas aktif' : 'Perlu izin aksesibilitas',
+              state.remote
+                  ? 'Aksesibilitas aktif'
+                  : 'Aksesibilitas untuk keyboard dan kendali tanpa ADB',
             ),
             trailing: const Icon(Icons.open_in_new, size: 18),
             onTap: () => wifi.invokeMethod('accessibility'),

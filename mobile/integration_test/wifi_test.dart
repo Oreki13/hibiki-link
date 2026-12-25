@@ -56,6 +56,7 @@ void main() {
     await waitFor('connected');
     final desktop = state.devices.single;
     const mirror = bool.fromEnvironment('MIRROR_TEST');
+    const adb = bool.fromEnvironment('ADB_TEST');
     const audio = bool.fromEnvironment('AUDIO_TEST');
     const denied = bool.fromEnvironment('AUDIO_DENIED_TEST');
     if (mirror) {
@@ -63,11 +64,19 @@ void main() {
         await tester.pump(const Duration(milliseconds: 100));
       }
       expect(state.mirror, isNotNull);
-      if (audio || denied) expect(state.audio, 'available');
-      await wifi.invokeMethod(
-        audio || denied ? 'shareScreenAudio' : 'shareScreen',
-        state.mirror,
-      );
+      if (adb) {
+        expect(
+          state.adbMirror,
+          isTrue,
+          reason: 'ADB fell back to MediaProjection',
+        );
+      } else {
+        if (audio || denied) expect(state.audio, 'available');
+        await wifi.invokeMethod(
+          audio || denied ? 'shareScreenAudio' : 'shareScreen',
+          state.mirror,
+        );
+      }
       for (var i = 0; i < 900 && !state.sharing && state.mirror != null; i++) {
         await Future<void>.delayed(const Duration(milliseconds: 100));
       }
@@ -99,77 +108,84 @@ void main() {
         await tester.pumpAndSettle();
         for (
           var i = 0;
-          i < 300 && !(state.control == 'pending' && state.remote);
+          i < 300 &&
+              !(state.control == 'pending' &&
+                  (state.nativeControl || state.remote));
           i++
         ) {
           await tester.pump(const Duration(milliseconds: 100));
         }
         expect(state.control, 'pending');
-        expect(
-          state.remote,
-          isTrue,
-          reason: 'Aktifkan RemoteControl lewat adb',
-        );
+        expect(state.nativeControl, adb);
+        if (!adb) expect(state.remote, isTrue);
         await wifi.invokeMethod('grantControl', state.mirror);
         for (var i = 0; i < 200 && navigator.canPop(); i++) {
           await tester.pump(const Duration(milliseconds: 100));
         }
         final size = tester.view.physicalSize / tester.view.devicePixelRatio;
         expect(state.control, 'active');
-        expect(navigator.canPop(), isFalse);
         expect(touches, hasLength(2));
         expect(touches.first.dx / size.width, closeTo(0.25, 0.05));
         expect(touches.first.dy / size.height, closeTo(0.75, 0.05));
         expect(moves, greaterThan(0));
+        expect(
+          navigator.canPop(),
+          isFalse,
+          reason: 'Back did not close the test route',
+        );
         binding.shouldPropagateDevicePointerEvents = false;
 
-        // The integration binding uses Android’s input connection.
-        String? submitted;
-        final text = TextEditingController();
-        final password = TextEditingController();
-        final secret = FocusNode();
-        addTearDown(() {
-          text.dispose();
-          password.dispose();
-          secret.dispose();
-        });
-        await tester.pumpWidget(
-          MaterialApp(
-            home: Scaffold(
-              body: Column(
-                children: [
-                  TextField(
-                    controller: text,
-                    autofocus: true,
-                    maxLines: 3,
-                    textInputAction: TextInputAction.send,
-                    onSubmitted: (value) => submitted = value,
-                    onEditingComplete: () {},
-                  ),
-                  TextField(
-                    controller: password,
-                    focusNode: secret,
-                    obscureText: true,
-                  ),
-                ],
+        if (!state.remote) {
+          await wifi.invokeMethod('revokeControl', state.mirror);
+        } else {
+          // The integration binding uses Android’s input connection.
+          String? submitted;
+          final text = TextEditingController();
+          final password = TextEditingController();
+          final secret = FocusNode();
+          addTearDown(() {
+            text.dispose();
+            password.dispose();
+            secret.dispose();
+          });
+          await tester.pumpWidget(
+            MaterialApp(
+              home: Scaffold(
+                body: Column(
+                  children: [
+                    TextField(
+                      controller: text,
+                      autofocus: true,
+                      maxLines: 3,
+                      textInputAction: TextInputAction.send,
+                      onSubmitted: (value) => submitted = value,
+                      onEditingComplete: () {},
+                    ),
+                    TextField(
+                      controller: password,
+                      focusNode: secret,
+                      obscureText: true,
+                    ),
+                  ],
+                ),
               ),
             ),
-          ),
-        );
-        const expected = 'Hai 😊\n日本語';
-        for (var i = 0; i < 150 && submitted == null; i++) {
-          await tester.pump(const Duration(milliseconds: 100));
+          );
+          const expected = 'Hai 😊\n日本語';
+          for (var i = 0; i < 150 && submitted == null; i++) {
+            await tester.pump(const Duration(milliseconds: 100));
+          }
+          expect(text.text, expected);
+          expect(submitted, expected);
+          secret.requestFocus();
+          await tester.pumpAndSettle();
+          expect(secret.hasFocus, isTrue);
+          for (var i = 0; i < 60 && state.sharing; i++) {
+            await tester.pump(const Duration(milliseconds: 100));
+          }
+          expect(password.text, isEmpty);
+          expect(text.text, expected);
         }
-        expect(text.text, expected);
-        expect(submitted, expected);
-        secret.requestFocus();
-        await tester.pumpAndSettle();
-        expect(secret.hasFocus, isTrue);
-        for (var i = 0; i < 60 && state.sharing; i++) {
-          await tester.pump(const Duration(milliseconds: 100));
-        }
-        expect(password.text, isEmpty);
-        expect(text.text, expected);
         await tester.pumpWidget(const SizedBox.shrink());
         await tester.pumpAndSettle();
       }
@@ -181,10 +197,11 @@ void main() {
       expect(state.connected, isTrue);
     }
     if (const bool.fromEnvironment('NOTIFY_TEST')) {
-      for (var i = 0; i < 300 && !state.access; i++) {
+      for (var i = 0; i < 300 && !state.listening; i++) {
         await tester.pump(const Duration(milliseconds: 100));
       }
       expect(state.access, isTrue);
+      expect(state.listening, isTrue);
       await wifi.invokeMethod('configure', {
         'desktop': desktop.id,
         'packages': ['com.android.shell'],

@@ -69,7 +69,18 @@ Pasang Android SDK Platform Tools. Hibiki Link memakai server ADB yang sedang be
 
 Di HP, pilih **Hubungkan**. Aplikasi mencoba kabel lebih dulu lalu Wi-Fi. Pairing QR juga berjalan lewat kabel. Notifikasi, mirror, audio, kendali dan keyboard berfungsi sama seperti Wi-Fi. Kartu HP dan jendela mirror menampilkan **Kabel USB**. Jika HP sudah tersambung lewat Wi-Fi saat kabel dipasang, pilih **Putuskan** lalu **Hubungkan** untuk berpindah.
 
-### Mirror Wi-Fi
+### Mirror langsung dengan ADB
+
+Perbarui Hibiki Link di kedua perangkat. Windows menyertakan [scrcpy-server 5.1](src-tauri/vendor/scrcpy/README.md). Cukup pasang Android SDK Platform Tools di PC. Gunakan Android 11+ dengan layar terbuka dan sesi Hibiki Link yang terhubung.
+
+- **USB** — Aktifkan USB debugging, pasang kabel data, lalu setujui kunci PC pribadi di HP. Otorisasi dapat diminta kembali jika dicabut atau kedaluwarsa.
+- **Wi-Fi** — Aktifkan Wireless debugging di Opsi pengembang. Pilih pemasangan dengan kode, lalu jalankan `adb pair IP:PORT_PAIRING` dan masukkan kode di terminal. Jika perangkat belum terlihat sebagai `device` di `adb devices -l`, jalankan `adb connect IP:PORT_KONEKSI` memakai port di halaman utama Wireless debugging. Gunakan jaringan tepercaya. Pemasangan ADB ini terpisah dari QR Hibiki Link.
+
+Pilih **Buka Jendela Mirror**. Hibiki memeriksa perangkat ADB yang sudah online, mengutamakan kabel, dan hanya menjalankan scrcpy pada HP yang cocok dengan sesi. Jendela Hibiki menampilkan H.264 dan memutar audio stereo. Kendali tetap melalui izin Hibiki di HP. Untuk menghentikan, tutup jendela, ketuk **Hentikan mirror** di HP atau matikan layar HP.
+
+Jika ADB tidak tersedia, audio yang diminta gagal dimulai, atau HP menggunakan versi lama Hibiki, aplikasi beralih ke MediaProjection. Mematikan **Langsung buka izin Android** di HP juga memilih jalur ini. Memutus koneksi utama mengakhiri sesi.
+
+### Mirror dengan izin Android
 
 Pilih **Buka mirror** di kartu HP, pilih batas kualitas, lalu **Buka Jendela Mirror**. Buka Hibiki Link di HP, ketuk **Bagikan layar** jika diminta dan setujui dialog Android untuk seluruh layar. Media dikirim langsung tanpa disimpan.
 
@@ -85,8 +96,12 @@ Kualitas Wi-Fi disimpan per HP. Ubah preset dari dashboard saat streaming. Angka
 
 Pilih **Mirror + Remote Control** di **Mode kendali** sebelum membuka jendela mirror. Mode ini meminta Android 14+ membagikan seluruh layar, karena kendali tidak tersedia untuk berbagi satu aplikasi. Pilihan disimpan per HP. Beralih ke **View-Only** saat streaming langsung mencabut kendali. Sesi tetap dimulai dalam mode pantau. Setelah video tersambung, status jendela mirror menampilkan **Setujui kendali di HP**. Di HP, aktifkan **Kendali Hibiki Link** di pengaturan Aksesibilitas bila diminta, lalu pilih **Izinkan kendali**.
 
+Saat ADB tersedia, scrcpy meneruskan sentuhan selama mouse bergerak, roda mouse dan tombol navigasi atau volume. Jika Android menolak injeksi input, Hibiki memakai Aksesibilitas. Jika layanan itu belum aktif, ikuti petunjuk di HP dan setujui lagi. Ulangi gerakan yang ditolak.
+
+**Xiaomi, Redmi dan POCO**. Jika jendela mirror menampilkan **Android menolak input ADB** saat sentuhan pertama, periksa **Opsi pengembang → USB debugging (Security Settings)**. Izin simulasi input ini terpisah dari USB debugging biasa. Aktifkan hanya untuk PC tepercaya, mulai ulang HP, lalu buka sesi **Mirror + Remote Control** baru dan setujui lagi di HP. Lihat [panduan scrcpy](https://github.com/Genymobile/scrcpy#prerequisites).
+
 Saat kendali aktif, klik untuk mengetuk, tahan untuk tekan lama, seret untuk menggeser, dan gunakan roda mouse untuk menggulir. Bilah bawah menyediakan Back, Home, Recents, serta volume media. Klik di area hitam di luar gambar diabaikan. Input ditahan sebentar saat HP berputar. Jika HP menolak atau mencabut kendali, status menampilkan **Kendali tidak diizinkan HP**. Pilih **View-Only** lalu **Mirror + Remote Control** untuk meminta lagi. Pencabutan dari HP atau mode **View-Only** mengembalikan jendela ke mode pantau tanpa menghentikan video.
 
-Pada Android 13+, klik kolom chat di tampilan HP lalu ketik saat jendela mirror memiliki fokus. Ikon keyboard di bilah atas menyalakan atau menjeda penerusan ketikan untuk sesi itu. Latar ikon menyala ketika kolom siap. Gunakan tombol panah, Backspace, Delete, Ctrl+V untuk menempelkan teks (maksimal 4.096 unit UTF-16 sekali tempel), dan Shift+Enter untuk baris baru. Enter mengikuti aksi aplikasi dan dapat langsung mengirim pesan. Input IME Windows diteruskan setelah komposisi selesai. Jika fokus berpindah ke tombol jendela, klik lagi kolom di layar HP. Kolom yang ditandai sebagai sandi dan editor yang tidak menyediakan koneksi input Android tidak didukung.
+Pada Android 13+ dengan Aksesibilitas aktif saat izin diberikan, klik kolom chat di tampilan HP lalu ketik saat jendela mirror memiliki fokus. Ikon keyboard di bilah atas menyalakan atau menjeda penerusan ketikan untuk sesi itu. Latar ikon menyala ketika kolom siap. Gunakan tombol panah, Backspace, Delete, Ctrl+V untuk menempelkan teks (maksimal 4.096 unit UTF-16 sekali tempel), dan Shift+Enter untuk baris baru. Enter mengikuti aksi aplikasi dan dapat langsung mengirim pesan. Input IME Windows diteruskan setelah komposisi selesai. Jika fokus berpindah ke tombol jendela, klik lagi kolom di layar HP. Kolom yang ditandai sebagai sandi dan editor yang tidak menyediakan koneksi input Android tidak didukung.
 
 Jika video tidak tersambung, pastikan kedua perangkat dapat berkomunikasi langsung lewat UDP di LAN. Periksa isolasi klien di router serta izin jaringan privat WebView2 di Windows. Putus koneksi dan kunci layar mengakhiri mirror. Memulai ulang perlu persetujuan baru di HP.

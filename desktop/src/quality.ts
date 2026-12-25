@@ -11,7 +11,7 @@ export interface Phone {
   device: string;
   transport: "wifi" | "usb";
   battery?: { level: number; charging: boolean } | null;
-  capabilities: { profiles: Profile[]; codecs: string[] } | null;
+  capabilities: { profiles: Profile[]; codecs: string[]; adb?: boolean } | null;
 }
 
 export const label = (q: Profile) => q.max_short_edge + "p · " + q.max_fps + " fps";

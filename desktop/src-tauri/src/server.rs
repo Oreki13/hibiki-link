@@ -312,6 +312,11 @@ async fn session(
                         if frame["v"] == 1 && frame["session_id"] == id {
                             if kind == "mirror.capabilities" {
                                 active.capabilities = frame;
+                                // Keep the interactive MediaProjection fixture available on emulators.
+                                #[cfg(test)]
+                                if std::env::var_os("HIBIKI_TEST_ADB").is_none() {
+                                    active.capabilities["adb"] = Value::Bool(false);
+                                }
                                 state.changed();
                             } else {
                                 active.mirror.receive(frame);

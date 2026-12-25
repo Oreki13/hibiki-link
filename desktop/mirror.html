@@ -25,6 +25,10 @@
         <input id="volume" type="range" min="0" max="100" value="0" aria-valuetext="0%" />
         <span id="volume-value" aria-hidden="true">0%</span>
       </div>
+      <div id="control-warning" class="row" hidden>
+        <span id="control-hint" role="status"></span>
+        <button class="square quiet" id="dismiss-warning" aria-label="Tutup petunjuk kendali"><span class="icon">close</span></button>
+      </div>
     </header>
     <section>
       <textarea id="typing" aria-label="Ketik di HP" autocomplete="off" autocapitalize="off" spellcheck="false" tabindex="-1" disabled></textarea>

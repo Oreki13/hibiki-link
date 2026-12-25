@@ -63,6 +63,11 @@ class _MirrorCardState extends State<MirrorCard> with WidgetsBindingObserver {
     final state = widget.state;
     final text = Theme.of(context).textTheme;
     final pc = state.peer!.name;
+    final canControl = state.nativeControl || state.remote;
+    final controlDetail = state.nativeControl
+        ? 'PC dapat mengetuk, menggeser, dan menekan tombol lewat ADB. '
+              'Jika Aksesibilitas aktif, PC juga dapat mengetik di kolom aktif (Android 13+) dan tetap mengendalikan HP jika input ADB ditolak.'
+        : 'PC dapat mengetuk, menggeser, menekan tombol navigasi, dan mengetik di kolom aktif (Android 13+) lewat Aksesibilitas.';
     final quick = !state.sharing && state.quickMirror == true;
     if (quick && !prompted && ModalRoute.isCurrentOf(context) == true) {
       WidgetsBinding.instance.addPostFrameCallback((_) => promptIfReady());
@@ -87,10 +92,8 @@ class _MirrorCardState extends State<MirrorCard> with WidgetsBindingObserver {
       ),
       (true, 'pending') => (
         '$pc meminta kendali HP',
-        state.remote
-            ? 'PC dapat mengetuk, menggeser, menekan tombol navigasi, dan mengetik di kolom aktif (Android 13+) sampai kendali dicabut atau mirror berhenti.'
-            : 'Aktifkan Kendali Hibiki Link di pengaturan Aksesibilitas, lalu kembali ke sini.',
-        state.remote
+        canControl ? controlDetail : 'Aktifkan Kendali Hibiki Link di pengaturan Aksesibilitas, lalu kembali ke sini.',
+        canControl
             ? ('Izinkan kendali', Icons.touch_app, 'grantControl')
             : (
                 'Buka Aksesibilitas',
@@ -101,12 +104,14 @@ class _MirrorCardState extends State<MirrorCard> with WidgetsBindingObserver {
       ),
       (true, 'active') => (
         '$pc mengendalikan HP',
-        'PC dapat mengendalikan layar dan mengetik di kolom aktif pada Android 13+.',
+        controlDetail,
         null,
         {'Cabut kendali': 'revokeControl', 'Hentikan mirror': 'stopMirror'},
       ),
       _ => (
-        'Layar sedang dibagikan',
+        state.adbMirror
+            ? 'Layar dibagikan lewat ADB'
+            : 'Layar sedang dibagikan',
         '$pc dapat melihat layar Anda lewat ${state.usb ? 'kabel USB' : 'Wi-Fi'}.',
         null,
         {'Hentikan mirror': 'stopMirror'},
@@ -139,8 +144,8 @@ class _MirrorCardState extends State<MirrorCard> with WidgetsBindingObserver {
                 onChanged: (value) => setState(() => selectedAudio = value),
               ),
             if (state.audio == 'active')
-              const Text(
-                'Audio media dan game dikirim ke PC. Tekan volume naik untuk mendengar suara di HP juga.',
+              Text(
+                state.adbMirror ? 'Audio HP dialihkan ke PC lewat ADB.' : 'Audio media dan game dikirim ke PC. Tekan volume naik untuk mendengar suara di HP juga.',
               ),
             if (state.audio == 'unavailable')
               const Text('Audio tidak tersedia. Layar tetap dibagikan.'),

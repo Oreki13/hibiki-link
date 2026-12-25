@@ -9,8 +9,8 @@ declare class MediaStreamTrackGenerator<T> extends MediaStreamTrack {
   readonly writable: WritableStream<T>;
 }
 
-const KEY = 1, AUDIO = 2;
-// Matches the phone's AudioRecord: 48 kHz mono signed 16-bit.
+const KEY = 1, AUDIO = 2, STEREO = 4;
+// 48 kHz signed 16-bit PCM. MediaProjection is mono, scrcpy is stereo.
 const RATE = 48000;
 
 // Checked before the phone is asked to share. Phones send High profile or lower; the stream's own
@@ -26,6 +26,7 @@ function write<T extends VideoFrame | AudioData>(writer: WritableStreamDefaultWr
 export class UsbMedia {
   readonly stream = new MediaStream();
   ready = false;
+  receivedAudio = false;
   #frames: WritableStreamDefaultWriter<VideoFrame>;
   #sound?: WritableStreamDefaultWriter<AudioData>;
   #decoder: VideoDecoder;
@@ -55,11 +56,16 @@ export class UsbMedia {
     const timestamp = Number(view.getBigUint64(0)), flags = view.getUint8(8);
     const payload = new Uint8Array(data, 9);
     if (flags & AUDIO) {
-      const numberOfFrames = payload.length >> 1;
-      if (this.#sound && numberOfFrames) write(this.#sound, new AudioData({
-        format: "s16", sampleRate: RATE, numberOfChannels: 1, numberOfFrames, timestamp,
-        data: payload.subarray(0, numberOfFrames * 2),
-      }));
+      const numberOfChannels = flags & STEREO ? 2 : 1;
+      const numberOfFrames = Math.floor(payload.length / (2 * numberOfChannels));
+      if (this.#sound && numberOfFrames) {
+        const samples = new AudioData({
+          format: "s16", sampleRate: RATE, numberOfChannels, numberOfFrames, timestamp,
+          data: payload.subarray(0, numberOfFrames * 2 * numberOfChannels),
+        });
+        void this.#sound.write(samples).then(() => { this.receivedAudio = true; })
+          .catch(() => {}).finally(() => samples.close());
+      }
       return;
     }
     const decoder = this.#decoder;

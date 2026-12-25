@@ -12,14 +12,14 @@ Flutter menampilkan nama Hibiki Link, halaman pairing, daftar izin dan status ko
 | NotificationListenerService | Tunggu `onListenerConnected()`. Ambil notifikasi yang diizinkan, proses perubahan dan penghapusan di luar thread utama. Hentikan pengiriman bila akses hilang. |
 | ConnectionService | Mulai dari tindakan pengguna yang terlihat. Evaluasi foreground service tipe `connectedDevice` untuk interaksi dengan PC. Penuhi izin tipe dan setidaknya satu prasyarat yang sesuai. Sediakan aksi Putuskan. |
 | CaptureService | Gunakan foreground service tipe `mediaProjection` dan izin yang disyaratkan. Mulai hanya setelah persetujuan capture. Hentikan saat sesi berakhir. |
-| AccessibilityService | Opsional. Aktifkan manual untuk kendali. Deklarasikan kemampuan gesture bila digunakan. Periksa sesi, persetujuan kendali dan geometri sebelum setiap aksi. |
+| AccessibilityService | Opsional. Aktifkan manual untuk keyboard dan kendali jika input ADB tidak tersedia. Periksa sesi, persetujuan kendali dan geometri sebelum setiap aksi. |
 
 ### Pertama kali terhubung
 
 1. Pengguna memilih Wi-Fi, USB saja atau otomatis. Jelaskan izin sesuai fitur, termasuk cakupan kepercayaan ADB. Untuk APK yang dipasang langsung, uji apakah OS membatasi akses ke pengaturan khusus.
 2. **USB** · Pengguna mengaktifkan USB debugging dan menyetujui komputer. Setelah Windows siap, Android membuka WSS di loopback. Sediakan tombol Hubungkan USB dan percobaan ulang terbatas saat koneksi aktif.
 3. **Wi-Fi** · Cari desktop lewat NSD atau gunakan alamat QR atau IP manual. Untuk akses LAN luas di Android 17 dengan target SDK 37+, tangani izin `ACCESS_LOCAL_NETWORK`. Jika ditolak, tetap tawarkan USB.
-4. Verifikasi kode pairing di kedua perangkat. Simpan kunci privat di Android Keystore. Tampilkan status koneksi dan akses notifikasi secara terpisah.
+4. Verifikasi kode pairing di kedua perangkat. Simpan kunci privat di Android Keystore. Tampilkan status koneksi dan akses notifikasi secara terpisah. Bedakan izin yang diberikan pengguna dari listener yang sedang tersambung.
 
 > **Uji A-01** · Tanpa izin Accessibility dan tanpa capture, pengguna tetap bisa menerima notifikasi. Cabut akses notifikasi, pastikan penerusan segera berhenti dan UI menunjukkan izin yang harus dipulihkan.
 
@@ -43,7 +43,7 @@ Jangan mengandalkan service `dataSync` sepanjang hari. Pada Android 15 untuk apl
 | ID | Skenario perangkat fisik | Hasil yang diperiksa |
 |---|---|---|
 | A-02 | Layar mati 30 menit, lalu 8 jam tanpa charger di Wi-Fi. Ulangi saat penghemat baterai aktif. | Ukur keterlambatan, waktu pulih dan konsumsi baterai dibanding baseline. Catat penundaan Doze. |
-| A-03 | Tutup UI Flutter, cabut izin listener, aktifkan kembali, lalu reboot HP. | Tidak ada isi pesan keluar selama izin dicabut. Sinkronisasi kembali setelah akses tersedia. |
+| A-03 | Tutup UI Flutter, cabut izin listener, aktifkan kembali, pasang ulang APK tanpa menghapus aplikasi, lalu reboot HP. | Tidak ada isi pesan keluar selama izin dicabut. Setelah pasang ulang, UI tidak menampilkan **Perlu izin**. Sinkronisasi kembali setelah akses tersedia. |
 | A-04 | Ubah notifikasi yang sama, hapus saat offline, lalu sambungkan ulang. | Record lama hilang. Tidak ada toast duplikat atau isi sensitif di log. |
 | A-05 | Uji POCO dengan HyperOS dan perangkat merek lain selama tujuh hari. | Catat versi OS, opsi autostart, kondisi saat service berhenti dan langkah pemulihan minimum. |
 
@@ -55,7 +55,11 @@ Rujukan · [Listener](https://developer.android.com/reference/android/service/no
 
 Hibiki meminta seluruh layar untuk setiap mode mirror. Di Android 14+, gunakan `MediaProjectionConfig.createConfigForDefaultDisplay()`. Setelah capture pertama berhasil, simpan preferensi **Langsung buka izin Android** per PC. Permintaan berikutnya langsung membuka dialog sistem saat aplikasi aktif. Di latar belakang, tunggu pengguna membuka aplikasi lalu periksa apakah permintaan masih berlaku. Jangan simpan atau gunakan ulang izin proyeksi. Hapus preferensi saat PC dilupakan.
 
-### Memulai dan menghentikan mirror
+### Mirror langsung lewat ADB
+
+Pada Android 11+, tangani [permintaan ADB](04-protokol-bersama.md#mirror-adb-dengan-scrcpy-51) hanya dari sesi Hibiki yang terhubung. Periksa status layar dan pilihan pintasan per PC. Selama pemeriksaan perangkat ADB, jangan memicu dialog MediaProjection. Setelah aktif, tampilkan status di aplikasi dan notifikasi dengan tindakan berhenti. Pertahankan kebijakan Aksesibilitas dan hentikan saat layar mati. Jangan simpan bukti pencocokan antarpermintaan.
+
+### Memulai dan menghentikan mirror dengan MediaProjection
 
 1. Minta persetujuan sistem melalui Activity. Jika disetujui, mulai foreground service capture, peroleh `MediaProjection`, daftarkan callback `onStop()`, lalu buat satu `VirtualDisplay` untuk sesi itu.
 2. Pilih satu jalur encoding. Pada Wi-Fi, integrasikan sumber frame dengan WebRTC dan biarkan WebRTC mengatur encoder. Pada USB, gunakan Surface input MediaCodec dengan output H.264. Pastikan hanya satu komponen yang memiliki proyeksi.

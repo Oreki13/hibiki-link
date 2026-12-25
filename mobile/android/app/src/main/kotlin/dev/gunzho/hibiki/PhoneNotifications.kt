@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.Process
+import android.provider.Settings
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import org.json.JSONArray
@@ -36,9 +37,31 @@ class PhoneNotifications : NotificationListenerService() {
     override fun onNotificationPosted(sbn: StatusBarNotification) = wifi.notification(this, sbn, false)
     override fun onNotificationRemoved(sbn: StatusBarNotification) = wifi.notification(this, sbn, true)
 
-    fun available(): Boolean = ready && (Build.VERSION.SDK_INT < 27 ||
-        getSystemService(NotificationManager::class.java)
-            .isNotificationListenerAccessGranted(ComponentName(this, PhoneNotifications::class.java)))
+    fun available(): Boolean = ready && granted(this)
+
+    companion object {
+        private fun component(context: Context) = ComponentName(context, PhoneNotifications::class.java)
+
+        // The user's grant. It stays true while Android has the listener unbound.
+        fun granted(context: Context): Boolean {
+            val name = component(context)
+            if (Build.VERSION.SDK_INT >= 27)
+                return context.getSystemService(NotificationManager::class.java)
+                    .isNotificationListenerAccessGranted(name)
+            return Settings.Secure.getString(context.contentResolver, "enabled_notification_listeners")
+                .orEmpty().split(':').any { ComponentName.unflattenFromString(it) == name }
+        }
+
+        // Android ignores requestRebind() unless the listener was unbound on request, and an app
+        // can only request that for an unconnected listener since API 34. Do not toggle the
+        // component instead: Android 15+ can revoke the grant of a disabled listener.
+        // This has no effect while Android still counts an earlier binding as pending.
+        fun rebind(context: Context) {
+            if (Build.VERSION.SDK_INT < 34) return
+            requestUnbind(component(context))
+            requestRebind(component(context))
+        }
+    }
 }
 
 private fun uuid() = UUID.randomUUID().toString()
@@ -57,8 +80,13 @@ class NotificationSync(private val app: Context, private val send: (JSONObject) 
     private val allowed get() = desktop?.let { prefs.getStringSet(it, emptySet()) }.orEmpty()
     private val content get() = prefs.getBoolean("content.$desktop", false)
 
-    fun status() = mapOf("access" to (listener?.available() == true),
+    fun status() = mapOf("access" to PhoneNotifications.granted(app),
+        "listening" to (listener?.available() == true),
         "allowed" to allowed.toList(), "content" to content)
+
+    fun rebind() {
+        if (listener?.available() != true && PhoneNotifications.granted(app)) PhoneNotifications.rebind(app)
+    }
 
     fun apps(): List<Map<String,String>> {
         val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)

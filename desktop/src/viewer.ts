@@ -5,6 +5,8 @@ import { remoteKeyboard } from "./keyboard";
 import { UsbMedia, usbSupported } from "./usb";
 
 interface Signal {
+  native?: boolean;
+  pending?: boolean;
   keyboard?: boolean;
   editor_id?: string;
   type: string;
@@ -15,6 +17,7 @@ interface Signal {
   height: number;
   geometry_id: number;
   audio?: boolean;
+  wireless?: boolean;
   bitrate_bps: number;
   fps: number;
   encode_ms?: number;
@@ -41,12 +44,13 @@ function signal(type: string, payload = {}, events?: Channel<Signal | ArrayBuffe
   return invoke("mirror_signal", {session, frame: {type, ...payload}, events});
 }
 
-// One video link per mirror request: WebRTC over Wi-Fi, WebCodecs over USB.
+// WebCodecs for scrcpy or USB, WebRTC for MediaProjection over Wi-Fi.
 type Link = RTCPeerConnection | UsbMedia;
 let current: Link | undefined;
 const ready = (link = current) => link instanceof RTCPeerConnection ? !!link.remoteDescription : !!link?.ready;
 const usb = () => activePhone?.transport === "usb";
-const route = () => usb() ? "Kabel USB" : "Wi-Fi lokal";
+let adb = false;
+const route = () => adb ? "ADB · scrcpy" : usb() ? "Kabel USB" : "Wi-Fi lokal";
 let timer: number;
 let configured = "";
 let qualityKey = "";
@@ -54,6 +58,7 @@ let sent: string | null = null;
 let activePhone: Phone;
 // Every stream starts view-only. Input is sent only after the phone answers control.granted.
 let control: "off" | "pending" | "active" | "denied" = "off";
+let native = false;
 let geometry: Signal | undefined;
 // The previous inbound-rtp row, for per-second averages of the receiver's latency.
 let inbound: Record<string, number> | undefined;
@@ -69,6 +74,8 @@ const controlNotes: Record<string, string> = {
 };
 
 const keyboard = remoteKeyboard(input);
+const warning = el("control-warning");
+el("dismiss-warning").onclick = () => { warning.hidden = true; };
 
 const pcAudio = el("pc-audio");
 const sound = el("sound");
@@ -142,11 +149,16 @@ function negotiated() {
   requestControl();
 }
 
-function setControl(state: typeof control, supported = false) {
+function setControl(state: typeof control, supported = false, useNative = false) {
+  resetPointer();
+  warning.hidden = true;
+  native = useNative;
   keyboard.control(state === "active", supported);
   control = state;
   document.body.dataset.control = state;
-  el("stats").textContent = controlNotes[state] ?? "Pantau saja · " + route();
+  el("stats").textContent = controlNotes[state] ?? (state === "active"
+    ? native ? "Kendali ADB" : "Kendali Aksesibilitas"
+    : "Pantau saja · " + route());
 }
 
 function requestControl() {
@@ -261,18 +273,20 @@ function show(codec: string, latency: string, fps: number, mbps: string, actual:
   el("latency").textContent = latency;
   if (!controlNotes[control]) el("stats").textContent = codec + " · " + fps + " fps · " + mbps + " Mbps";
   el("stats").title = actual;
-  metrics.postMessage({ session, active: true, codec, latency, actual, control: control === "active" });
+  metrics.postMessage({ session, active: true, codec, latency, actual, control: control === "active", native });
 }
 
-// USB has no RTCPeerConnection stats. The phone reports what it encoded and sent.
-function usbStats(event: Signal) {
+// USB and scrcpy use WebCodecs, without RTCPeerConnection stats.
+function usbStats(link: UsbMedia, event: Signal) {
   if (!video.videoWidth) return;
   const mbps = (event.bitrate_bps / 1e6).toFixed(2);
   const dropped = video.getVideoPlaybackQuality().droppedVideoFrames;
-  show("H.264", "USB", event.fps, mbps, "Terapan " + configured + " · Diterima " + video.videoWidth + " × " +
+  const path = adb ? event.wireless ? "ADB Wi-Fi" : "ADB USB" : "USB";
+  const source = adb ? "Layar HP " : "Terapan ";
+  show("H.264", path, event.fps, mbps, source + configured + " · Diterima " + video.videoWidth + " × " +
     video.videoHeight + " · Dikirim " + event.fps + " fps · " + mbps + " Mbps · " + dropped + " frame terlewat" +
-    "\nEncoder " + (event.encoder ?? "?") + " · kabel USB lewat ADB" + (pcAudio.hidden ? "" : "\nAudio PCM · " +
-    (video.muted ? "dibisukan di PC" : "diterima")));
+    "\nEncoder " + (event.encoder ?? "?") + " · " + path + (pcAudio.hidden ? "" : "\nAudio PCM · " +
+    (video.muted ? "dibisukan di PC" : link.receivedAudio ? "diterima" : "menunggu data")));
 }
 
 async function receive(link: Link, event: Signal) {
@@ -280,6 +294,7 @@ async function receive(link: Link, event: Signal) {
   switch (event.type) {
     case "mirror.configured":
     case "mirror.geometry":
+      resetPointer();
       geometry = event;
       configured = event.width + " × " + event.height;
       if (link instanceof UsbMedia && !link.ready) {
@@ -305,8 +320,24 @@ async function receive(link: Link, event: Signal) {
     }
     case "control.granted":
       // A late grant after the user switched to view-only must not leave the phone controllable.
-      if (control === "pending") setControl("active", event.keyboard);
+      if (control === "pending") setControl("active", event.keyboard, adb && event.native);
       else void signal("control.revoke").catch(() => {});
+      break;
+    case "control.fallback":
+      if (control === "active" && native) {
+        if (event.pending) setControl("pending");
+        else {
+          resetPointer();
+          native = false;
+        }
+        const cause = event.code === "inject_denied"
+          ? "Android menolak input ADB. Di Xiaomi atau POCO, aktifkan USB debugging (Security Settings) di Opsi pengembang, lalu mulai ulang HP."
+          : "Koneksi kendali scrcpy terputus. Buka ulang mirror untuk mencoba ADB lagi.";
+        el("control-hint").textContent = cause + (event.pending
+          ? " Untuk beralih ke Aksesibilitas, aktifkan layanan dan setujui kendali di HP."
+          : " Kendali beralih ke Aksesibilitas. Ulangi gerakan tadi.");
+        warning.hidden = false;
+      }
       break;
     case "control.editor":
       if (control === "active") keyboard.target(event.editor_id);
@@ -321,10 +352,14 @@ async function receive(link: Link, event: Signal) {
       showAudio(false);
       break;
     case "mirror.stats":
-      if (link instanceof UsbMedia) usbStats(event);
+      if (link instanceof UsbMedia) usbStats(link, event);
       else await stats(pc, event);
       break;
+    case "adb.fallback":
+      if (adb) fallback();
+      break;
     case "error":
+      if (adb && event.code === "adb_unavailable") return fallback();
       if (event.code === "connection_failed") failed();
       else finish(errors[event.code] ?? "Video tidak dapat diputar. Coba kualitas lebih rendah.");
       break;
@@ -352,22 +387,30 @@ function peer() {
   return pc;
 }
 
-async function start() {
-  notice("Menunggu izin di HP", "Buka Hibiki Link di HP. Ketuk Bagikan layar jika diminta, lalu setujui izin Android untuk seluruh layar.");
+function fallback() {
+  finish("ADB tidak tersedia.", false);
+  void start(false);
+}
+
+async function start(tryAdb = true) {
+  notice("Menghubungkan mirror…", tryAdb ? "Memeriksa koneksi ADB ke HP ini." : "Beralih ke izin berbagi layar Android.");
   try {
     const state = await invoke<{sessions: Phone[]; devices: Record<string,string>}>("pairing", {request:{action:"status"}});
     const phone = state.sessions.find(phone => phone.id === session);
     if (!phone?.capabilities?.codecs.length)
       return finish("Buka mirror dari sesi HP yang aktif.", false);
     activePhone = phone;
-    if (usb() ? !(await usbSupported()) : !window.RTCPeerConnection)
+    const webCodecs = (usb() || (tryAdb && phone.capabilities.adb)) && await usbSupported();
+    adb = !!(tryAdb && phone.capabilities.adb && webCodecs);
+    if (!adb) notice("Menunggu izin di HP", "Buka Hibiki Link di HP. Ketuk Bagikan layar jika diminta, lalu setujui izin Android untuk seluruh layar.");
+    if (usb() ? !webCodecs : !adb && !window.RTCPeerConnection)
       return finish((usb() ? "WebCodecs" : "WebRTC") + " tidak tersedia di WebView2.", false);
     el("phone").textContent = state.devices[phone.device];
     qualityKey = preference(phone);
     sent = localStorage.getItem(qualityKey);
-    const link: Link = current = usb()
-      ? new UsbMedia(() => { if (link === current) finish(errors.decoder_unavailable); },
-        () => void signal("mirror.keyframe").catch(() => {}))
+    const link: Link = current = usb() || adb
+      ? new UsbMedia(() => { if (link === current) adb ? fallback() : finish(errors.decoder_unavailable); },
+        () => { if (!adb) void signal("mirror.keyframe").catch(() => {}); })
       : peer();
     const events = new Channel<Signal | ArrayBuffer>();
     let queue = Promise.resolve();
@@ -377,8 +420,9 @@ async function start() {
       queue = queue.then(() => link === current ? receive(link, event) : undefined)
         .catch(() => { if (link === current) failed(); });
     };
-    timeout(95);
-    await signal("mirror.start", {quality: selected(phone), control: wantsControl(phone), audio: true}, events);
+    if (adb) timer = window.setTimeout(() => { if (link === current && !ready()) fallback(); }, 18000);
+    else timeout(95);
+    await signal("mirror.start", {quality: selected(phone), control: wantsControl(phone), audio: true, adb}, events);
   } catch { failed(); }
 }
 
@@ -426,52 +470,80 @@ function input(type: string, payload: object) {
   void signal(type, { ...payload, geometry_id: geometry.geometry_id }).catch(() => {});
 }
 
-let press: { x: number; y: number; t: number } | null = null;
+// scrcpy maps the video frame to the display. Stream pointer events as they
+// happen instead of waiting for pointerup and replaying the whole swipe.
+function pointer(type: string, payload: object) {
+  input(type, { ...payload, width: video.videoWidth, height: video.videoHeight });
+}
+
+let press: { x: number; y: number; t: number; id: number } | null = null;
+let wheel: { x: number; y: number; dx: number; dy: number; timer: number } | null = null;
+function resetPointer() {
+  if (press && native) pointer("input.touch", { action: "cancel", x: press.x, y: press.y });
+  press = null;
+  if (wheel) clearTimeout(wheel.timer);
+  wheel = null;
+}
+
 video.onpointerdown = e => {
-  const p = control === "active" && e.button === 0 ? point(e) : null;
+  const p = !press && control === "active" && e.button === 0 ? point(e) : null;
   if (!p) return;
   keyboard.focus();
-  press = { ...p, t: e.timeStamp };
-  video.setPointerCapture(e.pointerId);
+  press = { ...p, t: e.timeStamp, id: e.pointerId };
+  if (native) pointer("input.touch", { action: "down", ...p });
+  if (e.isTrusted) video.setPointerCapture(e.pointerId);
+};
+video.onpointermove = e => {
+  if (!native || press?.id !== e.pointerId) return;
+  const p = point(e, true);
+  if (p) pointer("input.touch", { action: "move", ...p });
 };
 video.onpointerup = e => {
+  if (press?.id !== e.pointerId) return;
   const start = press, end = point(e, true);
-  if (start) keyboard.focus();
+  keyboard.focus();
+  if (!end) return resetPointer();
   press = null;
-  if (!start || !end) return;
+  if (native) return pointer("input.touch", { action: "up", ...end });
   const b = box();
   const duration_ms = Math.round(e.timeStamp - start.t);
   if (Math.hypot((end.x - start.x) * b.w, (end.y - start.y) * b.h) < 6)
     input("input.tap", { x: start.x, y: start.y, duration_ms });
   else input("input.swipe", { x: start.x, y: start.y, x2: end.x, y2: end.y, duration_ms });
 };
-video.onpointercancel = () => press = null;
+video.onpointercancel = video.onlostpointercapture = e => {
+  if (press?.id === e.pointerId) resetPointer();
+};
+window.addEventListener("blur", resetPointer);
 
 // Android has no wheel input for accessibility services. Batch wheel ticks into one short swipe.
 // A new gesture cancels the running one, so each swipe ends before the next batch is sent.
 // Starting away from the edges avoids Android's back and home gestures.
-let wheel: { x: number; y: number; dx: number; dy: number } | null = null;
 video.onwheel = e => {
   const p = control === "active" ? point(e) : null;
   if (!p) return;
   e.preventDefault();
+  if (native) {
+    const unit = e.deltaMode === WheelEvent.DOM_DELTA_PIXEL ? 100 : 1;
+    return pointer("input.scroll", { ...p, dx: e.deltaX / unit, dy: e.deltaY / unit });
+  }
   if (!wheel) {
-    wheel = { x: clamp(p.x, 0.1, 0.9), y: clamp(p.y, 0.1, 0.9), dx: 0, dy: 0 };
-    setTimeout(() => {
+    const timer = window.setTimeout(() => {
       const { x, y, dx, dy } = wheel!, b = box();
       wheel = null;
       if (dx || dy) input("input.swipe", { x, y, x2: clamp(x - dx / b.w), y2: clamp(y - dy / b.h), duration_ms: 200 });
     }, 300);
+    wheel = { x: clamp(p.x, 0.1, 0.9), y: clamp(p.y, 0.1, 0.9), dx: 0, dy: 0, timer };
   }
   wheel.dx += e.deltaX;
   wheel.dy += e.deltaY;
 };
 
 document.querySelectorAll<HTMLButtonElement>("#keys button").forEach(button => {
-  button.onclick = () => input("input.global", { action: button.dataset.key });
+  button.onclick = () => input(native ? "input.native_key" : "input.global", { action: button.dataset.key });
 });
 
-el("retry").onclick = start;
+el("retry").onclick = () => start();
 el("maximize").onclick = () => view.toggleMaximize();
 el("close").onclick = el("stop").onclick = () => view.close();
 window.addEventListener("pagehide", () => finish("Jendela ditutup.", false));

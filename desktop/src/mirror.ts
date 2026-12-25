@@ -7,7 +7,8 @@ const note = el("mirror-note");
 const modes = el("modes").querySelectorAll<HTMLButtonElement>("button");
 const controlText = {
   active: ["Accessibility aktif", "Mouse, navigasi & keyboard (Android 13+)"],
-  remote: ["Mirror + Remote", "Butuh Accessibility & izin di HP"],
+  native: ["Kendali ADB aktif", "Mouse & navigasi lewat scrcpy"],
+  remote: ["Mirror + Remote", "Setujui kendali di HP"],
   view: ["Pantau saja", "Tanpa akses input HP"],
 };
 const descriptions: Record<string, string> = {
@@ -28,7 +29,7 @@ export function renderMirror(phone: Phone | null, name: string) {
   el("qualities").replaceChildren();
   el("target").textContent = "";
   open.disabled = true;
-  const showMode = (active = false) => {
+  const showMode = (active = false, native = false) => {
     const remote = !!phone && wantsControl(phone);
     for (const button of modes) {
       button.disabled = !phone;
@@ -39,9 +40,10 @@ export function renderMirror(phone: Phone | null, name: string) {
       };
     }
     [el("control-mode").textContent, el("control-detail").textContent] =
-      controlText[active ? "active" : remote ? "remote" : "view"];
+      controlText[active ? native ? "native" : "active" : remote ? "remote" : "view"];
   };
   const reset = () => {
+    el("transport").textContent = transportLabel(phone);
     el("codec").textContent = caps?.codecs.join(" / ") || "WebRTC";
     el("network-stat").textContent = !phone ? "Hubungkan HP" : usb ? "ADB reverse" : phone.ip;
     el("encryption").textContent = usb ? "WebCodecs · TLS" : "WebRTC · DTLS-SRTP";
@@ -52,10 +54,14 @@ export function renderMirror(phone: Phone | null, name: string) {
   metrics.onmessage = ({data}) => {
     if (data.session !== phone?.id) return;
     if (!data.active) return reset();
-    showMode(data.control);
+    showMode(data.control, data.native);
     el("codec").textContent = data.codec;
+    if (data.latency.startsWith("ADB ")) {
+      el("transport").textContent = data.latency;
+      el("encryption").textContent = "scrcpy · ADB";
+    }
     el("network-stat").textContent = data.latency;
-    el("encryption").textContent = usb ? "TLS aktif" : "DTLS-SRTP aktif";
+    if (!data.latency.startsWith("ADB ")) el("encryption").textContent = usb ? "TLS aktif" : "DTLS-SRTP aktif";
     el("actual").textContent = data.actual;
   };
   if (!phone || !caps?.codecs.length || !caps.profiles.length) {
@@ -63,7 +69,9 @@ export function renderMirror(phone: Phone | null, name: string) {
       : "Mirror belum tersedia. Pastikan aplikasi HP sudah diperbarui dan mendukung WebRTC.";
     return;
   }
-  note.textContent = "Setujui berbagi seluruh layar di HP. Di Android 10+, atur audio untuk mirror berikutnya di Hibiki Link → Pengaturan → Privasi & Mirror.";
+  note.textContent = caps.adb
+    ? "ADB USB atau Wireless Debugging yang sudah diizinkan dapat langsung membagikan layar dan audio. Jika ADB tidak tersedia, setujui izin Android di HP."
+    : "Setujui berbagi seluruh layar di HP. Di Android 10+, atur audio untuk mirror berikutnya di Hibiki Link → Pengaturan → Privasi & Mirror.";
   function choose() {
     const target = label(selected(phone!));
     el("target").textContent = target;

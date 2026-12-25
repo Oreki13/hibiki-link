@@ -123,11 +123,17 @@ class StatusPage extends StatelessWidget {
         InfoCard(
           icon: Icons.notifications_active_outlined,
           title: 'Akses notifikasi',
-          badge: state.access ? 'Aktif' : 'Perlu izin',
-          detail: state.access
+          badge: !state.access
+              ? 'Perlu izin'
+              : state.listening
+              ? 'Aktif'
+              : 'Menyambungkan',
+          detail: !state.access
+              ? 'Izinkan Hibiki Link membaca notifikasi agar bisa meneruskannya ke desktop.'
+              : state.listening
               ? 'Android mengizinkan Hibiki Link membaca notifikasi. Hanya aplikasi pilihan dikirim ke PC.'
-              : 'Izinkan Hibiki Link membaca notifikasi agar bisa meneruskannya ke desktop.',
-          action: state.access
+              : 'Izin sudah diberikan. Menunggu Android menyambungkan layanan notifikasi. Jika tidak berubah, matikan lalu nyalakan lagi aksesnya.',
+          action: state.access && state.listening
               ? null
               : FilledButton(
                   onPressed: () => wifi.invokeMethod('access'),

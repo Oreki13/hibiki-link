@@ -33,7 +33,7 @@ APK tersimpan di `build/app/outputs/flutter-apk/app-debug.apk`.
 
 ## Meneruskan notifikasi
 
-1. Pada **Status**, pilih **Buka akses notifikasi** dan izinkan Hibiki Link di pengaturan Android. Izin ini memungkinkan aplikasi membaca notifikasi HP. Pairing tidak memerlukan izin ini.
+1. Pada **Status**, pilih **Buka akses notifikasi** dan izinkan Hibiki Link di pengaturan Android. Izin ini memungkinkan aplikasi membaca notifikasi HP. Pairing tidak memerlukan izin ini. Jika **Menyambungkan** muncul, izinnya sudah ada tetapi Android belum menyambungkan layanan, misalnya setelah APK dipasang ulang. Pada Android 14+ aplikasi meminta sambungan ulang saat dibuka. Jika tidak berubah, matikan lalu nyalakan lagi aksesnya.
 2. Saat PC terhubung, buka **Pilih aplikasi**. Centang aplikasi yang boleh diteruskan ke PC tersebut lalu pilih **Simpan**. Daftar awal kosong. Jika diminta, izinkan tampilan notifikasi Hibiki Link agar tindakan **Putuskan** tersedia di HP.
 3. Secara default hanya nama aplikasi dan penanda bahwa isi disembunyikan yang ditampilkan. Aktifkan **Sertakan isi pesan** hanya jika isi boleh terlihat pada PC tersebut. Filter kode sensitif bersifat heuristik dan bisa melewatkan pola tertentu.
 4. Kosongkan pilihan untuk menghentikan penerusan ke PC itu. Cabut akses Android untuk menghentikan penerusan ke semua PC. **Putuskan** juga menghentikan layanan koneksi dan percobaan ulang.
@@ -46,13 +46,15 @@ Aktifkan **Opsi pengembang → USB debugging**, sambungkan kabel data ke PC yang
 
 ## Berbagi layar ke PC
 
-Setelah memilih **Buka mirror → Buka Jendela Mirror** di PC, buka Hibiki Link di HP dan periksa nama PC. Untuk sesi pertama, pilih **Bagikan layar** lalu setujui permintaan Android. Hibiki meminta seluruh layar untuk semua mode. PC dapat melihat notifikasi dan informasi pribadi. Konten yang dilindungi Android dapat tampil hitam.
+Jika HP Android 11+ sudah terhubung ke Hibiki Link dan [ADB pada PC yang sama](../desktop/README.md#mirror-langsung-dengan-adb) melalui USB atau Wireless debugging, **Buka Jendela Mirror** langsung membagikan layar dan audio saat HP tidak terkunci. Hibiki Link di HP boleh berada di latar belakang. Audio dialihkan ke PC tanpa meminta izin mikrofon. Ketuk **Hentikan mirror** di aplikasi atau notifikasi jika tersedia. Matikan **Langsung buka izin Android** untuk selalu meninjau permintaan di aplikasi. Akses debugging PC dapat dicabut secara terpisah di Opsi pengembang.
+
+Jika ADB tidak tersedia, buka Hibiki Link di HP dan periksa nama PC. Untuk sesi pertama dengan izin Android, pilih **Bagikan layar** bila diminta lalu setujui permintaan Android. Hibiki meminta seluruh layar untuk semua mode. PC dapat melihat notifikasi dan informasi pribadi. Konten yang dilindungi Android dapat tampil hitam.
 
 Setelah mirror berhasil, permintaan berikutnya dari PC yang sama langsung membuka dialog izin Android saat Hibiki Link ada di depan. Jika aplikasi di latar belakang, buka Hibiki Link di HP. Android tetap meminta konfirmasi untuk setiap sesi baru. **Lupakan** menghapus preferensi ini bersama data PC.
 
 Di Android 10+, **Sertakan audio HP** aktif secara default jika PC mendukung audio, termasuk untuk PC yang pernah memakai mirror versi lama. Matikan sebelum memilih **Bagikan layar** jika hanya ingin berbagi video. Hibiki Link mengingat pilihan ini per PC untuk Wi-Fi dan USB.
 
-Jika perlu, Android meminta izin mikrofon karena API audio internal memerlukan `RECORD_AUDIO`. Hibiki Link hanya mengambil audio pemutaran lewat proyeksi layar. Jika izin ditolak dan layar tetap dibagikan, audio akan dimatikan untuk PC ini. Untuk mengaktifkannya kembali, buka **Pengaturan → Privasi & Mirror → Sertakan audio HP** saat PC terhubung. Di bagian yang sama, matikan **Langsung buka izin Android** jika ingin meninjau setiap permintaan di Hibiki Link.
+Pada jalur MediaProjection, Android meminta izin mikrofon karena API audio internal memerlukan `RECORD_AUDIO`. Hibiki Link hanya mengambil audio pemutaran lewat proyeksi layar. Jika izin ditolak dan layar tetap dibagikan, audio akan dimatikan untuk PC ini. Untuk mengaktifkannya kembali, buka **Pengaturan → Privasi & Mirror → Sertakan audio HP** saat PC terhubung.
 
 Suara aplikasi lain dalam profil yang sama juga bisa terdengar. Panggilan dan aplikasi yang melarang capture tidak ikut terdengar. Tombol speaker di PC hanya mengatur pemutaran di PC.
 
@@ -62,9 +64,9 @@ Pilih **Tolak** untuk membatalkan. Saat aktif, ketuk **Hentikan mirror** di apli
 
 ## Kendali dari PC
 
-Jika PC memilih **Mirror + Remote Control**, kartu mirror menampilkan **PC meminta kendali HP** setelah layar dibagikan. Pilih **Buka Aksesibilitas**, aktifkan **Kendali Hibiki Link**, lalu kembali dan pilih **Izinkan kendali**. Pada APK yang dipasang langsung, Android 13+ dapat menandai layanan ini sebagai setelan terbatas. Buka **Info aplikasi → ⋮ → Izinkan setelan terbatas** lalu coba lagi.
+Jika PC memilih **Mirror + Remote Control**, kartu mirror menampilkan **PC meminta kendali HP** setelah layar dibagikan. Periksa nama PC lalu pilih **Izinkan kendali**. Dengan ADB, sentuhan dan tombol memakai scrcpy. Jika Android menolak input ADB, Hibiki beralih ke Aksesibilitas. Jika diminta, pilih **Buka Aksesibilitas**, aktifkan **Kendali Hibiki Link**, lalu kembali dan setujui kendali. Pada APK yang dipasang langsung, Android 13+ dapat menandai layanan ini sebagai setelan terbatas. Buka **Info aplikasi → ⋮ → Izinkan setelan terbatas** lalu coba lagi.
 
-Pada Android 13+, PC juga dapat mengetik ke kolom aktif selama kendali disetujui. Hibiki Link memakai InputMethod dari layanan Aksesibilitas tanpa mengganti keyboard bawaan atau membaca isi kolom. Kolom yang ditandai sebagai sandi di Android ditolak. Pada Android lebih lama, gestur dan tombol navigasi tetap tersedia. Dalam mode kendali, Android hanya menawarkan berbagi seluruh layar. Pilih **Cabut kendali** untuk kembali ke mode pantau atau **Hentikan mirror** untuk mengakhiri keduanya. Setiap mirror baru meminta persetujuan kendali lagi.
+Pada Android 13+ dengan Aksesibilitas aktif saat persetujuan, PC juga dapat mengetik ke kolom aktif selama kendali disetujui. Hibiki Link memakai InputMethod dari layanan Aksesibilitas tanpa mengganti keyboard bawaan atau membaca isi kolom. Kolom yang ditandai sebagai sandi di Android ditolak. Pada Android lebih lama, gestur dan tombol navigasi tetap tersedia. Dalam mode kendali, Android hanya menawarkan berbagi seluruh layar. Pilih **Cabut kendali** untuk kembali ke mode pantau atau **Hentikan mirror** untuk mengakhiri keduanya. Setiap mirror baru meminta persetujuan kendali lagi.
 
 ## Uji lintas aplikasi
 
@@ -85,9 +87,11 @@ $env:HIBIKI_TEST_ICE_IP = '192.168.1.8'
 cargo test --features custom-protocol emulator_pairing -- --ignored --nocapture
 ```
 
-Setujui berbagi seluruh layar di emulator kosong. Uji memeriksa frame yang didekode WebView2, perubahan kualitas ke 480p, dan penghentian mirror tanpa memutus WSS. Untuk uji rotasi dan penghentian oleh Android, atur juga `$env:HIBIKI_TEST_ROTATION = '1'` dan ikuti petunjuk rotasi serta pemadaman layar di terminal Rust. Variabel ini hanya digunakan pada build pengujian.
+Untuk menguji scrcpy, atur juga `$env:HIBIKI_TEST_ADB = '1'` sebelum menjalankan server uji. Gunakan emulator Android 11+ yang layarnya terbuka. Tes mengharapkan audio PCM dan video tanpa memberikan izin MediaProjection. Tanpa variabel ini, setujui berbagi seluruh layar di emulator kosong. Uji memeriksa frame yang didekode WebView2, perubahan kualitas ke 480p, dan penghentian mirror tanpa memutus WSS. Untuk uji rotasi dan penghentian oleh Android, atur juga `$env:HIBIKI_TEST_ROTATION = '1'` dan ikuti petunjuk rotasi serta pemadaman layar di terminal Rust. Variabel ini hanya digunakan pada build pengujian.
 
-Untuk menguji audio, atur juga `$env:HIBIKI_TEST_AUDIO = '1'` dan putar nada uji melalui pemutar media yang mengizinkan capture di emulator Android 10+. Izinkan akses audio saat diminta. Sebelum memutar nada, periksa bagian `STREAM_MUSIC` pada `adb shell dumpsys audio`. Untuk volume awal di atas nol, pastikan `Muted: true` saat tersambung dan WebView2 menerima sinyal Opus dengan energi di atas nol. Uji tombol speaker di PC. Setelah mirror berhenti, pastikan status mute dan indeks volume HP kembali seperti semula. Ulangi dengan media HP yang sudah senyap, lalu dengan perubahan volume manual selama mirror.
+Untuk memaksa jalur ADB jaringan pada emulator yang juga muncul sebagai perangkat kabel, tambahkan `$env:HIBIKI_TEST_ADB_NETWORK = '1'` dan pastikan emulator memiliki koneksi ADB TCP. Tes memeriksa label ADB Wi-Fi dan penerimaan sampel PCM di WebView2. Hapus kedua variabel ADB sebelum menguji MediaProjection.
+
+Untuk menguji audio MediaProjection, atur juga `$env:HIBIKI_TEST_AUDIO = '1'` dan putar nada uji melalui pemutar media yang mengizinkan capture di emulator Android 10+. Izinkan akses audio saat diminta. Sebelum memutar nada, periksa bagian `STREAM_MUSIC` pada `adb shell dumpsys audio`. Untuk volume awal di atas nol, pastikan `Muted: true` saat tersambung dan WebView2 menerima sinyal Opus dengan energi di atas nol. Uji tombol speaker di PC. Setelah mirror berhenti, pastikan status mute dan indeks volume HP kembali seperti semula. Ulangi dengan media HP yang sudah senyap, lalu dengan perubahan volume manual selama mirror.
 
 Untuk menguji jalur kabel USB, atur juga `$env:HIBIKI_TEST_USB = '1'`. Server uji memasang ADB reverse ke emulator dan mengharapkan sesi lewat USB, lalu menjalankan pemeriksaan video, audio PCM dan kendali yang sama dengan Wi-Fi. `HIBIKI_TEST_ICE_IP` tidak diperlukan. Logika ADB reverse, yaitu kedua port atau tidak sama sekali dan tidak menimpa pemetaan alat lain, diuji terpisah di `desktop/src-tauri` dengan perangkat apa pun di ADB:
 

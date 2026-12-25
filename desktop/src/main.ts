@@ -187,7 +187,7 @@ async function sync() {
   for (const key of hidden.keys()) if (!keys.has(key)) hidden.delete(key);
   document.querySelector("#notification-summary")!.textContent =
     !state.ready ? "Hubungkan HP untuk menyinkronkan notifikasi."
-    : !state.access ? "Aktifkan akses notifikasi di Hibiki Link pada HP."
+    : !state.access ? "Notifikasi belum siap. Periksa akses di Hibiki Link pada HP."
     : !state.enabled ? "Pilih aplikasi yang ingin diteruskan dari halaman Status di HP."
     : "Notifikasi aktif dari HP";
   render();

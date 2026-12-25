@@ -18,7 +18,10 @@ use windows_sys::Win32::{
     },
 };
 
-// JSON signals and, over USB, binary media frames share one channel so the window sees them in order.
+mod control;
+mod scrcpy;
+
+// Signals and binary WebCodecs frames share one channel.
 type Events = Channel<InvokeResponseBody>;
 
 const WINDOW_PREFIX: &str = "mirror-";
@@ -43,6 +46,7 @@ struct Viewer {
     // USB only: the one-use token for the video socket, then the handle that keeps it open.
     token: Option<String>,
     _video: Option<oneshot::Sender<()>>,
+    adb: Option<scrcpy::Capture>,
 }
 
 pub struct Mirror {
@@ -69,8 +73,17 @@ impl Mirror {
             self.stop();
             let request = nonce();
             frame["request_id"] = json!(request);
-            // Over USB the phone answers with its own video socket that presents this token.
-            let token = self.usb.then(nonce);
+            let adb = if frame["adb"] == true {
+                frame["type"] = json!("mirror.adb");
+                Some(scrcpy::Capture::new(
+                    &frame["quality"],
+                    frame["control"] == true,
+                )?)
+            } else {
+                None
+            };
+            // Only the MediaProjection cable transport uses a separate TLS video socket.
+            let token = (self.usb && adb.is_none()).then(nonce);
             if let Some(token) = &token {
                 frame["video_token"] = json!(token);
             }
@@ -81,12 +94,36 @@ impl Mirror {
                 events,
                 token,
                 _video: None,
+                adb,
             });
         } else if kind == "mirror.stop" {
             self.stop();
             return Ok(());
         } else {
-            // Control and input only reach the phone, which enforces its own grant and geometry.
+            let stream = self
+                .viewer
+                .as_ref()
+                .and_then(|v| v.stream.as_deref())
+                .ok_or("Mirror sudah berhenti.")?;
+            if let Some(adb) = self.viewer.as_ref().and_then(|v| v.adb.as_ref()) {
+                match kind {
+                    "mirror.configure" => return adb.configure(&frame["quality"]),
+                    "mirror.keyframe" => return Ok(()),
+                    "control.request" => {
+                        frame["native"] = json!(adb.control.lock().unwrap().request())
+                    }
+                    "control.revoke" => adb.control.lock().unwrap().receive(&frame),
+                    "input.touch" | "input.scroll" | "input.native_key" => {
+                        let mut control = adb.control.lock().unwrap();
+                        if control.input(&frame).is_ok() || !control.disable("socket_error") {
+                            return Ok(());
+                        }
+                        frame = json!({"type":"control.fallback"});
+                    }
+                    _ => {}
+                }
+            }
+            let kind = frame["type"].as_str().unwrap_or_default();
             if !matches!(
                 kind,
                 "rtc.answer"
@@ -95,6 +132,7 @@ impl Mirror {
                     | "mirror.keyframe"
                     | "control.request"
                     | "control.revoke"
+                    | "control.fallback"
                     | "input.tap"
                     | "input.swipe"
                     | "input.global"
@@ -103,11 +141,6 @@ impl Mirror {
             ) {
                 return Err("Pesan mirror tidak dikenal.".into());
             }
-            let stream = self
-                .viewer
-                .as_ref()
-                .and_then(|v| v.stream.as_deref())
-                .ok_or("Mirror sudah berhenti.")?;
             if kind == "mirror.configure" {
                 frame["request_id"] = json!(nonce());
             } else if kind == "rtc.ice" {
@@ -129,7 +162,7 @@ impl Mirror {
             .map_err(|_| "Jalur mirror tidak tersedia.".into())
     }
 
-    pub fn receive(&mut self, frame: Value) {
+    pub fn receive(&mut self, mut frame: Value) {
         let Some(viewer) = &mut self.viewer else {
             return;
         };
@@ -143,7 +176,23 @@ impl Mirror {
                 return;
             }
             match kind {
+                "mirror.adb.ready" => {
+                    if let Some(adb) = &mut viewer.adb
+                        && frame["stream_id"] == viewer.request
+                    {
+                        adb.start(
+                            &viewer.request,
+                            &frame,
+                            viewer.events.clone(),
+                            self.tx.clone(),
+                        );
+                    }
+                    return;
+                }
                 "mirror.configured" => {
+                    if viewer.adb.is_some() && frame["stream_id"] != viewer.request {
+                        return;
+                    }
                     let Some(id) = frame["stream_id"]
                         .as_str()
                         .filter(|s| !s.is_empty() && s.len() <= 64)
@@ -154,6 +203,17 @@ impl Mirror {
                 }
                 "error" | "mirror.stop" => {}
                 _ => return,
+            }
+        }
+        if matches!(kind, "mirror.stop" | "error") {
+            viewer.adb = None;
+        }
+        if let Some(adb) = &viewer.adb {
+            let mut control = adb.control.lock().unwrap();
+            control.receive(&frame);
+            // Keep diagnostics local. The phone only acknowledges the new control mode.
+            if kind == "control.fallback" {
+                frame["code"] = json!(control.fallback_reason());
             }
         }
         if post(&viewer.events, frame).is_err() {
@@ -386,6 +446,126 @@ mod tests {
         hub.disconnect("b", "session-b");
         assert!(!hub.allows_popup("b"));
         Ok(())
+    }
+
+    #[test]
+    fn fallback_replaces_adb_only_for_the_current_request() {
+        for usb in [false, true] {
+            let (tx, mut rx) = mpsc::channel(4);
+            let mut mirror = Mirror::new(tx, "127.0.0.1".parse().unwrap(), usb);
+            let channel = || Channel::new(|_| Ok(()));
+            let start = json!({"type":"mirror.start","adb":true,"audio":true,
+                "quality":{"max_short_edge":720,"max_fps":30,"bitrate_bps":2000000}});
+            mirror.signal(start, Some(channel())).unwrap();
+            let attempt = rx.try_recv().unwrap();
+            assert_eq!(attempt["type"], "mirror.adb");
+            assert!(attempt.get("video_token").is_none());
+            mirror.receive(json!({"type":"error","request_id":"old","code":"adb_unavailable"}));
+            assert!(mirror.viewer.as_ref().unwrap().adb.is_some());
+            mirror.receive(
+                json!({"type":"error","request_id":attempt["request_id"],"code":"adb_unavailable"}),
+            );
+            assert!(mirror.viewer.as_ref().unwrap().adb.is_none());
+            mirror
+                .signal(json!({"type":"mirror.start","audio":true}), Some(channel()))
+                .unwrap();
+            assert_eq!(rx.try_recv().unwrap()["type"], "mirror.stop");
+            let fallback = rx.try_recv().unwrap();
+            assert_eq!(fallback["type"], "mirror.start");
+            assert_ne!(fallback["request_id"], attempt["request_id"]);
+            assert_eq!(fallback["audio"], true);
+            assert_eq!(fallback.get("video_token").is_some(), usb);
+        }
+    }
+
+    fn native_mirror(
+        channel: Events,
+    ) -> (Mirror, mpsc::Receiver<Value>, Value, std::net::TcpStream) {
+        let (tx, mut rx) = mpsc::channel(8);
+        let mut mirror = Mirror::new(tx, "127.0.0.1".parse().unwrap(), true);
+        mirror
+            .signal(
+                json!({"type":"mirror.start","adb":true,"control":true,
+            "quality":{"max_short_edge":720,"max_fps":30,"bitrate_bps":2000000}}),
+                Some(channel),
+            )
+            .unwrap();
+        let id = rx.try_recv().unwrap()["request_id"].clone();
+        let adb = mirror.viewer.as_ref().unwrap().adb.as_ref().unwrap();
+        let peer = adb.control.lock().unwrap().test_peer();
+        mirror.receive(
+            json!({"type":"mirror.configured","request_id":id,"stream_id":id,"geometry_id":1}),
+        );
+        (mirror, rx, id, peer)
+    }
+
+    #[test]
+    fn fallback_keeps_the_local_cause_and_phone_consent_state() {
+        let (events, seen) = std::sync::mpsc::channel();
+        let channel = Channel::new(move |body| {
+            if let InvokeResponseBody::Json(message) = body {
+                let _ = events.send(serde_json::from_str::<Value>(&message).unwrap());
+            }
+            Ok(())
+        });
+        let (mut mirror, _rx, id, _peer) = native_mirror(channel);
+        let adb = mirror.viewer.as_ref().unwrap().adb.as_ref().unwrap();
+        let mut control = adb.control.lock().unwrap();
+        assert!(control.request());
+        control.receive(&json!({"type":"control.granted","native":true}));
+        assert!(control.disable("socket_error"));
+        assert!(!control.disable("inject_denied"));
+        drop(control);
+        mirror.receive(
+            json!({"type":"control.fallback","stream_id":id,"pending":true,"code":"inject_denied"}),
+        );
+        let reply = seen.try_iter().last().unwrap();
+        assert_eq!(reply["code"], "socket_error");
+        assert_eq!(reply["pending"], true);
+    }
+
+    #[test]
+    fn native_input_needs_a_current_phone_grant_and_stops_on_revoke() {
+        use std::io::Read;
+        let (mut mirror, mut rx, id, mut peer) = native_mirror(Channel::new(|_| Ok(())));
+        let grant = json!({"type":"control.granted","stream_id":id,"native":true});
+        let key = json!({"type":"input.native_key","action":"home","geometry_id":1});
+        mirror.receive(grant.clone()); // unsolicited
+        mirror.signal(key.clone(), None).unwrap();
+        mirror
+            .signal(json!({"type":"control.request"}), None)
+            .unwrap();
+        assert_eq!(rx.try_recv().unwrap()["native"], true);
+        mirror.receive(json!({"type":"control.granted","stream_id":"old","native":true}));
+        mirror.signal(key.clone(), None).unwrap();
+        mirror.receive(grant.clone());
+        mirror
+            .signal(
+                json!({"type":"input.native_key","action":"home","geometry_id":0}),
+                None,
+            )
+            .unwrap();
+        mirror
+            .signal(
+                json!({"type":"input.touch","action":"down","geometry_id":1,
+            "width":720,"height":1600,"x":0.5,"y":1.0}),
+                None,
+            )
+            .unwrap();
+        mirror.receive(json!({"type":"control.revoke","stream_id":id}));
+        mirror.receive(grant); // late
+        mirror.signal(key, None).unwrap();
+        mirror.stop();
+        let mut packets = Vec::new();
+        peer.read_to_end(&mut packets).unwrap();
+        assert_eq!(packets.len(), 64);
+        assert_eq!(&packets[..2], &[2, 0]);
+        assert_eq!(
+            &packets[10..24],
+            &[0, 0, 1, 104, 0, 0, 6, 63, 2, 208, 6, 64, 255, 255]
+        );
+        assert_eq!(&packets[32..34], &[2, 3]); // cancel the held pointer
+        assert_eq!(rx.try_recv().unwrap()["type"], "mirror.stop");
     }
 
     #[test]

@@ -91,7 +91,14 @@ class WifiLink(private val context: Context) {
         }
     }
     private val notifications = NotificationSync(context, ::publishFrame)
-    private val mirror = Mirror(context, queue, ::publishFrame) { update() }
+    private val mirror = Mirror(context, queue, ::publishFrame, ::mirrorChanged)
+
+    private fun mirrorChanged() {
+        val pc = peer
+        if (pc != null && mirror.adbActive && !prefs.contains(pc.quickMirrorKey))
+            prefs.edit().putBoolean(pc.quickMirrorKey, true).apply()
+        update()
+    }
 
     fun capture(service: CaptureService, id: String, data: Intent, audio: Boolean) {
         queue.post {
@@ -115,6 +122,11 @@ class WifiLink(private val context: Context) {
     fun editorChanged(service: RemoteControl, id: String?) {
         queue.post { mirror.editorChanged(service, id) }
     }
+
+    // Last notification status sent to Flutter.
+    private var shown: Map<String, Any>? = null
+    // Best effort: a failed request must not end the desktop session.
+    private val rebind = Runnable { runCatching { notifications.rebind() } }
 
     private var retryAttempt = 0
     private val retry = Runnable { peer?.let { connect(it, null) } }
@@ -150,7 +162,13 @@ class WifiLink(private val context: Context) {
                     }
                     "grantControl" -> mirror.grant(arg)
                     "revokeControl" -> mirror.revoke(arg)
-                    "status" -> update()
+                    "status", "resume" -> {
+                        // An update clears the visible error, so resuming only reports a change.
+                        if (action == "status" || notifications.status() != shown) update()
+                        // After a reinstall Android normally reconnects the listener by itself.
+                        queue.removeCallbacks(rebind)
+                        queue.postDelayed(rebind, 5_000)
+                    }
                     "scan" -> {
                         val (desktop, token) = runCatching { Desktop.scan(requireNotNull(arg)) }
                             .getOrElse { return@post update("QR tidak valid. Pindai kode dari Hibiki Link desktop.") }
@@ -208,8 +226,12 @@ class WifiLink(private val context: Context) {
     }
 
     private fun update(error: String? = null) {
-        publish?.invoke(notifications.status() + mapOf(
-        "mirror" to mirror.request, "sharing" to mirror.sharing, "audio" to mirror.audio,
+        val status = notifications.status()
+        shown = status
+        publish?.invoke(status + mapOf(
+        "mirror" to mirror.visibleRequest, "sharing" to mirror.sharing, "audio" to mirror.audio,
+        "adbMirror" to mirror.adbActive,
+        "nativeControl" to mirror.nativeControl,
         "quickMirror" to peer?.quickMirrorKey?.takeIf { prefs.contains(it) }?.let { prefs.getBoolean(it, false) },
         "mirrorAudio" to peer?.takeIf { Build.VERSION.SDK_INT >= 29 }?.let { prefs.getBoolean(it.mirrorAudioKey, true) },
         "control" to mirror.control, "remote" to (mirror.remote != null),
@@ -335,7 +357,12 @@ class WifiLink(private val context: Context) {
         val desktop = checkNotNull(peer)
         if (phase == "connected") require(msg.getString("session_id") == session)
         if (listOf("mirror.", "rtc.", "control.", "input.").any(msg.getString("type")::startsWith)) {
-            if (phase == "connected") mirror.receive(msg)
+            if (phase == "connected") {
+                if (msg.optString("type") == "mirror.adb") {
+                    mirror.prepareAdb(msg, prefs.getBoolean(desktop.quickMirrorKey, true),
+                        prefs.getBoolean(desktop.mirrorAudioKey, true))
+                } else mirror.receive(msg)
+            }
             return
         }
         when (msg.getString("type")) {
