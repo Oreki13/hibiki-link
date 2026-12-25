@@ -30,7 +30,7 @@ class _Home extends StatefulWidget {
   State<_Home> createState() => _HomeState();
 }
 
-class _HomeState extends State<_Home> {
+class _HomeState extends State<_Home> with WidgetsBindingObserver {
   int tab = 0;
   WifiState state = WifiState();
 
@@ -48,11 +48,19 @@ class _HomeState extends State<_Home> {
         state = next;
       });
     });
+    WidgetsBinding.instance.addObserver(this);
     wifi.invokeMethod('status');
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // Access may have changed in Android settings.
+    if (state == AppLifecycleState.resumed) wifi.invokeMethod('resume');
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     wifi.setMethodCallHandler(null);
     super.dispose();
   }

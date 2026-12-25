@@ -62,6 +62,8 @@ Rujukan · [Panduan ADB](https://developer.android.com/tools/adb) · [Perintah r
 
 ## Renderer dan anggaran sumber daya
 
+Utamakan [scrcpy lewat ADB](04-protokol-bersama.md#mirror-adb-dengan-scrcpy-51) dengan perangkat yang cocok pada USB atau Wireless Debugging. Jendela Hibiki tetap memakai WebCodecs. Jika ADB tidak tersedia, lanjutkan lewat MediaProjection menggunakan jalur di bawah ini.
+
 Rust menerima data video USB yang sudah terautentikasi. Dashboard tidak perlu menerima frame. Renderer mengirim statistik ke jendela mirror dengan frekuensi terbatas agar pembaruan UI tidak membebani CPU.
 
 ### Kriteria renderer

@@ -7,7 +7,7 @@ Hibiki Link menghubungkan HP Android dengan PC Windows lewat Wi-Fi lokal atau ka
 ## Fitur
 
 - **Notifikasi** — Pilih aplikasi di HP yang boleh meneruskan notifikasi. Isi pesan disembunyikan secara default.
-- **Berbagi layar** — Buka jendela terpisah untuk setiap HP dan atur kualitas video. Audio media tersedia pada Android 10+ jika aplikasi sumber mengizinkannya.
+- **Berbagi layar** — Buka jendela terpisah untuk setiap HP dan atur kualitas video. Pada Android 11+, ADB yang sudah diotorisasi dapat meneruskan layar dan audio langsung melalui USB atau Wireless Debugging. Jika ADB tidak tersedia, Hibiki Link meminta izin berbagi layar Android. Audio pada jalur ini tersedia mulai Android 10 untuk aplikasi yang mengizinkannya.
 - **Kendali jarak jauh** — Gunakan mouse untuk mengetuk, menggeser, dan menggulir setelah memberi izin di HP. Input teks dari keyboard PC tersedia pada Android 13+.
 - **Koneksi lokal** — Pasangkan perangkat dengan kode QR. Untuk koneksi USB, gunakan kabel data dan aktifkan USB debugging.
 
@@ -53,7 +53,7 @@ flutter run
 4. Bandingkan enam digit di kedua layar. Pilih **Kode cocok** pada kedua perangkat hanya jika angkanya sama.
 5. Setelah terhubung, pilih aplikasi yang boleh meneruskan notifikasi dari HP atau pilih **Buka mirror** di PC untuk meminta akses layar.
 
-> Berbagi layar dapat memperlihatkan informasi pribadi. Setujui permintaan hanya dari PC yang kamu kenali. Kendali memerlukan izin Aksesibilitas dan persetujuan di HP untuk setiap sesi.
+> Berbagi layar dapat memperlihatkan informasi pribadi. Percayai hanya PC milikmu. Setelah PC mendapat akses debugging dan terhubung ke Hibiki Link, tombol mirror dapat langsung membagikan layar dan audio tanpa dialog di HP. Setiap sesi kendali memerlukan persetujuan di HP. Saat tersedia, scrcpy menangani sentuhan dan tombol lewat ADB. Aksesibilitas diperlukan untuk keyboard dan kendali cadangan.
 
 ## Pengembangan dan pengujian
 
@@ -64,10 +64,12 @@ Jalankan pemeriksaan berikut dari direktori masing-masing aplikasi.
 | `desktop/` | `npm run build` dan `cargo test --locked --manifest-path src-tauri/Cargo.toml` |
 | `mobile/` | `flutter analyze` dan `flutter test` |
 
+[GitHub Actions](.github/workflows/ci.yml) menjalankan pemeriksaan yang sama dan build APK debug pada setiap pull request. Uji dengan HP, emulator, atau popup Windows tetap dijalankan manual.
+
 Jika format pesan berubah, perbarui [protokol bersama](docs/04-protokol-bersama.md) dan kedua implementasi dalam perubahan yang sama. Ikuti [panduan uji lintas aplikasi](mobile/README.md#uji-lintas-aplikasi) untuk memeriksa pairing dengan emulator.
 
 Sebelum mengirim perubahan, tinjau `git diff --cached`. Jangan sertakan kunci penandatanganan, data pairing, kode QR aktif, atau isi notifikasi pribadi dalam commit, tangkapan layar, maupun laporan masalah.
 
 ## Lisensi
 
-Kode sumber Hibiki Link untuk Windows dan Android, termasuk implementasi protokol, dilisensikan di bawah [Mozilla Public License 2.0 (MPL-2.0)](LICENSE).
+Kode sumber Hibiki Link untuk Windows dan Android, termasuk implementasi protokol, dilisensikan di bawah [Mozilla Public License 2.0 (MPL-2.0)](LICENSE). [Server scrcpy yang disertakan](desktop/src-tauri/vendor/scrcpy/README.md) menggunakan Apache License 2.0.

@@ -18,19 +18,26 @@ class WifiState {
       request = data['request'],
       mirror = data['mirror'],
       quickMirror = data['quickMirror'],
+      mirrorAudio = data['mirrorAudio'],
+      adbMirror = data['adbMirror'] == true,
+      nativeControl = data['nativeControl'] == true,
       sharing = data['sharing'] == true,
       audio = data['audio'],
       control = data['control'],
       remote = data['remote'] == true,
       access = data['access'] == true,
+      listening = data['listening'] == true,
       content = data['content'] == true,
       allowed = Set<String>.from(data['allowed'] ?? const []),
       peer = data['peer'] == null ? null : Desktop(data['peer']),
       devices = [for (final item in data['devices'] ?? []) Desktop(item)];
 
   final String phase;
-  final bool access, content, sharing, remote;
-  final bool? quickMirror;
+  // Android can keep the grant while the notification listener is unbound.
+  final bool access, listening;
+  final bool content, sharing, remote;
+  final bool? quickMirror, mirrorAudio;
+  final bool adbMirror, nativeControl;
   final Set<String> allowed;
   final String? code, request, error, mirror, control, audio, transport;
   final String? deviceName, appVersion;

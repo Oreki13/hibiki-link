@@ -32,10 +32,14 @@ void main() {
     String phase, {
     String? mirror,
     bool? quickMirror,
+    bool? mirrorAudio = true,
     bool sharing = false,
     String? control,
     String? audio,
     bool remote = false,
+    bool nativeControl = false,
+    bool access = false,
+    bool listening = false,
   }) async {
     await messenger.handlePlatformMessage(
       wifi.name,
@@ -44,10 +48,14 @@ void main() {
           'phase': phase,
           'mirror': mirror,
           'quickMirror': quickMirror,
+          'mirrorAudio': mirrorAudio,
           'sharing': sharing,
           'control': control,
           'audio': audio,
           'remote': remote,
+          'nativeControl': nativeControl,
+          'access': access,
+          'listening': listening,
           'peer': pc,
           'code': '012345',
           'request': 'example-id',
@@ -59,53 +67,89 @@ void main() {
     await t.pumpAndSettle();
   }
 
-  testWidgets('Kendali perlu Aksesibilitas dan persetujuan terpisah', (
+  testWidgets('ADB tetap meminta persetujuan tanpa Aksesibilitas', (t) async {
+    await t.pumpWidget(const HibikiApp());
+    await update(
+      t,
+      'connected',
+      mirror: 'adb',
+      sharing: true,
+      control: 'pending',
+      nativeControl: true,
+    );
+    expect(find.textContaining('lewat ADB'), findsOneWidget);
+    expect(find.text('Buka Aksesibilitas'), findsNothing);
+    expect(calls.any((c) => c.method == 'grantControl'), isFalse);
+    await t.tap(find.text('Izinkan kendali'));
+    expect(calls.last.method, 'grantControl');
+    expect(calls.last.arguments, 'adb');
+    await update(
+      t,
+      'connected',
+      mirror: 'adb',
+      sharing: true,
+      control: 'pending',
+    );
+    expect(find.text('Buka Aksesibilitas'), findsOneWidget);
+    expect(find.text('Izinkan kendali'), findsNothing);
+  });
+
+  testWidgets(
+    'Kendali tanpa ADB perlu Aksesibilitas dan persetujuan terpisah',
+    (t) async {
+      await t.pumpWidget(const HibikiApp());
+      await update(
+        t,
+        'connected',
+        mirror: 'r3',
+        sharing: true,
+        control: 'pending',
+      );
+      expect(find.text('PC rumah meminta kendali HP'), findsOneWidget);
+      expect(find.text('Izinkan kendali'), findsNothing);
+      await t.tap(find.text('Buka Aksesibilitas'));
+      expect(calls.last.method, 'accessibility');
+      await update(
+        t,
+        'connected',
+        mirror: 'r3',
+        sharing: true,
+        control: 'pending',
+        remote: true,
+      );
+      expect(find.textContaining('mengetik di kolom aktif'), findsOneWidget);
+      await t.tap(find.text('Izinkan kendali'));
+      expect(calls.last.method, 'grantControl');
+      expect(calls.last.arguments, 'r3');
+      await update(
+        t,
+        'connected',
+        mirror: 'r3',
+        sharing: true,
+        control: 'active',
+        remote: true,
+      );
+      await t.tap(find.text('Cabut kendali'));
+      expect(calls.last.method, 'revokeControl');
+      expect(calls.last.arguments, 'r3');
+      expect(find.text('Hentikan mirror'), findsOneWidget);
+      await update(t, 'connected', mirror: 'r3', sharing: true, remote: true);
+      expect(find.text('Layar sedang dibagikan'), findsOneWidget);
+      expect(find.text('Cabut kendali'), findsNothing);
+    },
+  );
+
+  testWidgets('Pengguna bisa mengubah pilihan audio sebelum berbagi', (
     t,
   ) async {
     await t.pumpWidget(const HibikiApp());
     await update(
       t,
       'connected',
-      mirror: 'r3',
-      sharing: true,
-      control: 'pending',
+      mirror: 'a',
+      audio: 'available',
+      mirrorAudio: false,
     );
-    expect(find.text('PC rumah meminta kendali HP'), findsOneWidget);
-    expect(find.text('Izinkan kendali'), findsNothing);
-    await t.tap(find.text('Buka Aksesibilitas'));
-    expect(calls.last.method, 'accessibility');
-    await update(
-      t,
-      'connected',
-      mirror: 'r3',
-      sharing: true,
-      control: 'pending',
-      remote: true,
-    );
-    expect(find.textContaining('mengetik di kolom aktif'), findsOneWidget);
-    await t.tap(find.text('Izinkan kendali'));
-    expect(calls.last.method, 'grantControl');
-    expect(calls.last.arguments, 'r3');
-    await update(
-      t,
-      'connected',
-      mirror: 'r3',
-      sharing: true,
-      control: 'active',
-      remote: true,
-    );
-    await t.tap(find.text('Cabut kendali'));
-    expect(calls.last.method, 'revokeControl');
-    expect(calls.last.arguments, 'r3');
-    expect(find.text('Hentikan mirror'), findsOneWidget);
-    await update(t, 'connected', mirror: 'r3', sharing: true, remote: true);
-    expect(find.text('Layar sedang dibagikan'), findsOneWidget);
-    expect(find.text('Cabut kendali'), findsNothing);
-  });
-
-  testWidgets('Audio hanya dibagikan jika dipilih untuk sesi ini', (t) async {
-    await t.pumpWidget(const HibikiApp());
-    await update(t, 'connected', mirror: 'a', audio: 'available');
     expect(find.textContaining('Media HP akan dibisukan'), findsOneWidget);
     await t.tap(find.text('Sertakan audio HP'));
     await t.pumpAndSettle();
@@ -121,13 +165,15 @@ void main() {
     );
     expect(find.textContaining('Audio tidak tersedia'), findsOneWidget);
     await update(t, 'connected', mirror: 'b', audio: 'available');
+    await t.tap(find.text('Sertakan audio HP'));
+    await t.pumpAndSettle();
     await t.tap(find.text('Bagikan layar'));
     expect(calls.last.method, 'shareScreen');
     await update(t, 'connected', mirror: 'c');
     expect(find.text('Sertakan audio HP'), findsNothing);
   });
 
-  testWidgets('Mirror berikutnya langsung meminta izin sekali tanpa audio', (
+  testWidgets('Mirror berikutnya meminta izin sekali dengan pilihan audio PC', (
     t,
   ) async {
     t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
@@ -139,19 +185,30 @@ void main() {
       quickMirror: true,
       audio: 'available',
     );
+    expect(find.text('Bagikan layar'), findsNothing);
+    expect(find.textContaining('audio media ke PC rumah'), findsOneWidget);
     await update(t, 'connected', mirror: 'a', quickMirror: true);
     await update(t, 'connected', mirror: 'a', quickMirror: true, sharing: true);
     await update(t, 'connected', mirror: 'b', quickMirror: true);
+    await update(
+      t,
+      'connected',
+      mirror: 'c',
+      quickMirror: true,
+      audio: 'available',
+      mirrorAudio: false,
+    );
     expect(
       calls.where((c) => c.method == 'shareScreen').map((c) => c.arguments),
-      ['a', 'b'],
+      ['b', 'c'],
     );
     expect(
-      calls.any(
-        (c) => c.method == 'shareScreenAudio' || c.method == 'grantControl',
-      ),
-      isFalse,
+      calls
+          .where((c) => c.method == 'shareScreenAudio')
+          .map((c) => c.arguments),
+      ['a'],
     );
+    expect(calls.any((c) => c.method == 'grantControl'), isFalse);
   });
 
   testWidgets(
@@ -159,29 +216,48 @@ void main() {
     (t) async {
       await t.pumpWidget(const HibikiApp());
       t.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
-      await update(t, 'connected', mirror: 'a', quickMirror: true);
+      await update(
+        t,
+        'connected',
+        mirror: 'a',
+        quickMirror: true,
+        audio: 'available',
+      );
       await update(t, 'connected', quickMirror: true);
-      await update(t, 'connected', mirror: 'b', quickMirror: true);
-      expect(calls.any((c) => c.method == 'shareScreen'), isFalse);
+      await update(
+        t,
+        'connected',
+        mirror: 'b',
+        quickMirror: true,
+        audio: 'available',
+      );
+      expect(calls.any((c) => c.method.startsWith('shareScreen')), isFalse);
       t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
       await t.pumpAndSettle();
       t.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
       t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
       await t.pumpAndSettle();
       expect(
-        calls.where((c) => c.method == 'shareScreen').map((c) => c.arguments),
+        calls
+            .where((c) => c.method == 'shareScreenAudio')
+            .map((c) => c.arguments),
         ['b'],
       );
     },
   );
 
-  testWidgets('Pintasan bisa dimatikan untuk memilih audio pada PC ini', (
+  testWidgets('Pilihan audio dan pintasan dapat diubah terpisah per PC', (
     t,
   ) async {
     await t.pumpWidget(const HibikiApp());
     await update(t, 'connected', quickMirror: true);
     await t.tap(find.text('Pengaturan'));
     await t.pumpAndSettle();
+    await t.ensureVisible(find.text('Sertakan audio HP'));
+    await t.tap(find.text('Sertakan audio HP'));
+    expect(calls.last.method, 'toggleMirrorAudio');
+    expect(calls.last.arguments, pc['id']);
+    await update(t, 'connected', quickMirror: true, mirrorAudio: false);
     await t.ensureVisible(find.text('Langsung buka izin Android'));
     await t.tap(find.text('Langsung buka izin Android'));
     expect(calls.last.method, 'toggleQuickMirror');
@@ -191,9 +267,10 @@ void main() {
       'connected',
       mirror: 'a',
       quickMirror: false,
+      mirrorAudio: false,
       audio: 'available',
     );
-    expect(calls.any((c) => c.method == 'shareScreen'), isFalse);
+    expect(calls.any((c) => c.method.startsWith('shareScreen')), isFalse);
     await t.tap(find.text('Sertakan audio HP'));
     await t.pumpAndSettle();
     await t.tap(find.text('Bagikan layar'));
@@ -246,6 +323,41 @@ void main() {
       });
     },
   );
+
+  testWidgets('Izin yang sudah ada tidak diminta lagi saat layanan terputus', (
+    t,
+  ) async {
+    await t.pumpWidget(const HibikiApp());
+    await update(t, 'idle', access: true);
+    expect(find.text('Perlu izin'), findsNothing);
+    expect(find.text('Menyambungkan'), findsOneWidget);
+    expect(find.text('Buka akses notifikasi'), findsOneWidget);
+    await t.tap(find.text('Pengaturan'));
+    await t.pumpAndSettle();
+    expect(find.text('Diizinkan'), findsOneWidget);
+    await t.tap(find.text('Status'));
+    await update(t, 'idle', access: true, listening: true);
+    expect(find.text('Aktif'), findsOneWidget);
+    expect(find.text('Menyambungkan'), findsNothing);
+    expect(find.text('Buka akses notifikasi'), findsNothing);
+  });
+
+  testWidgets('Status diperiksa lagi saat aplikasi dibuka kembali', (t) async {
+    await t.pumpWidget(const HibikiApp());
+    await t.pumpAndSettle();
+    calls.clear();
+    for (final state in [
+      AppLifecycleState.inactive,
+      AppLifecycleState.hidden,
+      AppLifecycleState.paused,
+      AppLifecycleState.hidden,
+      AppLifecycleState.inactive,
+      AppLifecycleState.resumed,
+    ]) {
+      t.binding.handleAppLifecycleStateChanged(state);
+    }
+    expect(calls.map((c) => c.method), ['resume']);
+  });
 
   testWidgets('Persetujuan lokal menunggu sesi nyata dari desktop', (t) async {
     await t.pumpWidget(const HibikiApp());

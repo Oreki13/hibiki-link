@@ -33,7 +33,7 @@ pub const CONTROL: u16 = 27183;
 pub const VIDEO: u16 = 27184;
 // Video first: a control mapping alone would draw the phone to a cable without video.
 const PORTS: [u16; 2] = [VIDEO, CONTROL];
-const SERVER: (Ipv4Addr, u16) = (Ipv4Addr::LOCALHOST, 5037);
+pub(crate) const SERVER: (Ipv4Addr, u16) = (Ipv4Addr::LOCALHOST, 5037);
 const FRAME_LIMIT: usize = 8 << 20;
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 const RETRY: Duration = Duration::from_secs(5);
@@ -163,7 +163,7 @@ fn find_adb() -> Option<PathBuf> {
 }
 
 // One request: a 4-hex-digit length, then the text. The server answers OKAY or FAIL.
-async fn send(socket: &mut TcpStream, request: &str) -> Result<()> {
+pub(crate) async fn send(socket: &mut TcpStream, request: &str) -> Result<()> {
     let line = format!("{:04x}{request}", request.len());
     socket.write_all(line.as_bytes()).await?;
     let mut reply = [0; 4];
