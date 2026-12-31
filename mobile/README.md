@@ -35,8 +35,9 @@ APK tersimpan di `build/app/outputs/flutter-apk/app-debug.apk`.
 
 1. Pada **Status**, pilih **Buka akses notifikasi** dan izinkan Hibiki Link di pengaturan Android. Izin ini memungkinkan aplikasi membaca notifikasi HP. Pairing tidak memerlukan izin ini. Jika **Menyambungkan** muncul, izinnya sudah ada tetapi Android belum menyambungkan layanan, misalnya setelah APK dipasang ulang. Pada Android 14+ aplikasi meminta sambungan ulang saat dibuka. Jika tidak berubah, matikan lalu nyalakan lagi aksesnya.
 2. Saat PC terhubung, buka **Pilih aplikasi**. Centang aplikasi yang boleh diteruskan ke PC tersebut lalu pilih **Simpan**. Daftar awal kosong. Jika diminta, izinkan tampilan notifikasi Hibiki Link agar tindakan **Putuskan** tersedia di HP.
-3. Secara default hanya nama aplikasi dan penanda bahwa isi disembunyikan yang ditampilkan. Aktifkan **Sertakan isi pesan** hanya jika isi boleh terlihat pada PC tersebut. Filter kode sensitif bersifat heuristik dan bisa melewatkan pola tertentu.
+3. Secara default hanya nama aplikasi dan penanda bahwa isi disembunyikan yang ditampilkan. PC tetap memunculkan popup untuk pesan chat baru, tanpa isinya. Aktifkan **Sertakan isi pesan** hanya jika isi boleh terlihat pada PC tersebut. Filter kode sensitif bersifat heuristik dan bisa melewatkan pola tertentu.
 4. Kosongkan pilihan untuk menghentikan penerusan ke PC itu. Cabut akses Android untuk menghentikan penerusan ke semua PC. **Putuskan** juga menghentikan layanan koneksi dan percobaan ulang.
+5. Jika koneksi terputus, HP terus mencoba menyambung dan mencatat notifikasi baru di memori. Setelah tersambung, notifikasi yang masih ada di HP muncul di daftar PC. PC memunculkan satu popup untuk yang terbaru jika usianya kurang dari lima menit. Catatan ini hilang jika Android menghentikan aplikasi atau kamu memilih **Putuskan**.
 
 Kotlin menangani WSS, Android Keystore, listener dan layanan koneksi. Flutter mengelola navigasi dan pemindai. Jika Android menghentikan proses atau HP dimulai ulang, buka aplikasi dan pilih **Hubungkan**. IP manual dan penemuan perangkat dengan mDNS belum aktif.
 
@@ -78,6 +79,38 @@ flutter test -d emulator-5582 --dart-define-from-file=../desktop/src-tauri/targe
 ```
 
 Server uji memakai identitas sementara di loopback dan menyetujui permintaan uji secara otomatis. Emulator membaca gambar QR dengan library pemindai Android. Uji memeriksa penolakan fingerprint salah, pairing, koneksi ulang, pencabutan dan penolakan QR lama. Bangun ulang APK aplikasi setelah menjalankan tes integrasi.
+
+Untuk menguji notifikasi, jalankan server uji dengan `$env:HIBIKI_TEST_NOTIFICATIONS = '1'` lalu perintah Flutter yang sama. Berkas `target/notification-checkpoint.txt` mencatat tahap yang sudah selesai. Jalankan setiap perintah saat berkas berisi angka di komentarnya. Tahap 6 sampai 10 memerlukan emulator Android 15+ dengan Google Messages sebagai aplikasi SMS.
+
+```sh
+# start, setelah aplikasi terpasang
+adb shell cmd notification allow_listener dev.gunzho.hibiki/dev.gunzho.hibiki.PhoneNotifications
+# 1, 2, lalu 3
+adb shell cmd notification post -t Uji chat HibikiFirst
+adb shell cmd notification post -t Uji chat HibikiEdited
+adb shell cmd notification post -t Uji chat "'OTP 123456'"
+# 4, notifikasi yang masuk selama HP tanpa jaringan
+adb shell cmd connectivity airplane-mode enable
+adb shell cmd notification post -t Uji missed HibikiMissed
+adb shell cmd connectivity airplane-mode disable
+# 6 lalu 7, pesan chat berteks sama saat isi disembunyikan
+adb emu sms send 5551234 HibikiChat
+adb emu sms send 5551234 HibikiChat
+# 8, pesan yang isinya disamarkan oleh Android
+adb emu sms send 5555678 "Your verification code is 123456"
+# 9, putus sekali lagi tanpa notifikasi baru
+adb shell cmd connectivity airplane-mode enable
+sleep 5
+adb shell cmd connectivity airplane-mode disable
+# 10, pesan chat selama HP tanpa jaringan. Mode pesawat juga menahan SMS.
+adb shell "svc wifi disable; svc data disable"
+sleep 3
+adb emu sms send 5551234 HibikiChat
+sleep 4
+adb shell "svc wifi enable; svc data enable"
+# 11
+adb shell cmd notification disallow_listener dev.gunzho.hibiki/dev.gunzho.hibiki.PhoneNotifications
+```
 
 Untuk menguji video, bangun frontend desktop dengan `npm.cmd run build` di `desktop`. Jalankan server uji dari `desktop/src-tauri` seperti di bawah ini, lalu jalankan perintah Flutter yang sama. Sesuaikan IP dengan adaptor Windows. Emulator mengakses WSS lewat alias loopback 10.0.2.2, sedangkan WebRTC memakai IP adaptor Windows yang dapat dijangkau emulator.
 

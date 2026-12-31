@@ -4,6 +4,8 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.net.ConnectivityManager
+import android.net.Network
 import android.os.BatteryManager
 import android.service.notification.StatusBarNotification
 import android.os.Build
@@ -17,12 +19,17 @@ import okhttp3.WebSocketListener
 import okio.ByteString
 import org.json.JSONObject
 import java.net.InetAddress
+import java.security.cert.CertificateException
 import javax.net.ssl.SSLException
+import javax.net.ssl.SSLPeerUnverifiedException
 
 private const val PORT = 8443
 // ADB reverse forwards these loopback ports to the desktop (doc 04 · Endpoint dan autentikasi).
 private const val USB_PORT = 27183
 private const val VIDEO_PORT = 27184
+// OkHttp's code for a close frame without one: the desktop ended the session on purpose.
+private const val CLOSED_ON_PURPOSE = 1005
+private const val TLS_FAILED = "Verifikasi TLS gagal. Periksa identitas desktop dan pindai QR baru."
 
 private data class Desktop(val pin: String, val ip: String, val name: String) {
     val id get() = pin.take(32)
@@ -130,11 +137,26 @@ class WifiLink(private val context: Context) {
 
     private var retryAttempt = 0
     private val retry = Runnable { peer?.let { connect(it, null) } }
-    private val deadline = Runnable { stop("Waktu habis. Buat ulang QR di desktop.") }
+    private val deadline = Runnable { lost("Waktu habis. Buat ulang QR di desktop.") }
     // A cable attempt that hangs (a stuck ADB transport) moves on to Wi-Fi. Set by open().
     private var stalled: Runnable? = null
 
     init {
+        // A new default network, such as home Wi-Fi, retries now. That also replaces an attempt
+        // still waiting on the old network. Android may refuse the callback: the delays still work.
+        runCatching {
+            context.getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(
+                object : ConnectivityManager.NetworkCallback() {
+                    override fun onAvailable(network: Network) {
+                        queue.post {
+                            if (retryAttempt == 0 || phase == "connected") return@post
+                            retryAttempt = 1
+                            phase = "retry"
+                            retry.run()
+                        }
+                    }
+                })
+        }
         queue.post {
             for ((id, value) in prefs.all) {
                 if (value !is String) continue
@@ -271,7 +293,12 @@ class WifiLink(private val context: Context) {
         context.stopService(Intent(context,ConnectionService::class.java))
     }
 
-    private fun retryLater() {
+    // Once a session worked, only the user, the desktop or a protocol error ends the attempts.
+    // A first attempt reports its error at once, because the user is waiting for it.
+    private fun lost(error: String, waiting: String = "Koneksi desktop terputus. Mencoba menyambung kembali…") =
+        if (phase == "connected" || retryAttempt > 0) retryLater(waiting) else stop(error)
+
+    private fun retryLater(message: String) {
         val target = peer ?: return stop()
         close(retain = true)
         peer = target
@@ -279,14 +306,14 @@ class WifiLink(private val context: Context) {
         val delay = (1000L shl retryAttempt.coerceAtMost(5)).coerceAtMost(30000)
         retryAttempt++
         queue.postDelayed(retry, delay - kotlin.random.Random.nextLong(delay / 5))
-        update("Koneksi desktop terputus. Mencoba menyambung kembali…")
+        update(message)
     }
 
     private fun send(type: String) = JSONObject().put("v", 1).put("type", type)
     private fun JSONObject.transmit() = socket?.send(toString()) == true
     private fun hello() {
         phase = "hello"
-        check(send("hello").put("device_id", tls.id).transmit())
+        if (!send("hello").put("device_id", tls.id).transmit()) socket?.cancel()
         queue.removeCallbacks(deadline)
         queue.postDelayed(deadline, 15000)
         update()
@@ -339,14 +366,20 @@ class WifiLink(private val context: Context) {
             override fun onMessage(webSocket: WebSocket, bytes: ByteString) =
                 webSocket.dispatch { stop("Pesan desktop tidak valid.") }
             override fun onClosing(webSocket: WebSocket, code: Int, reason: String) =
-                webSocket.dispatch { stop("Koneksi ditutup oleh desktop.") }
+                webSocket.dispatch {
+                    val message = "Koneksi ditutup oleh desktop."
+                    if (code == CLOSED_ON_PURPOSE) stop(message) else lost(message)
+                }
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) =
                 webSocket.dispatch {
                     when {
                         usb && phase == "connecting" -> open(desktop, token, usb = false)
-                        t is SSLException -> stop("Verifikasi TLS gagal. Periksa identitas desktop dan pindai QR baru.")
-                        phase == "connected" || retryAttempt > 0 -> retryLater()
-                        else -> stop("Desktop tidak terjangkau. Periksa kabel USB, Wi-Fi dan firewall Windows.")
+                        // On another network a different device can answer at the desktop's address.
+                        generateSequence(t) { it.cause }
+                            .any { it is CertificateException || it is SSLPeerUnverifiedException } -> lost(TLS_FAILED,
+                            "PC tidak dikenali di jaringan ini. Mencoba lagi… Jika PC dipasang ulang, batalkan lalu pindai QR baru.")
+                        t is SSLException -> lost(TLS_FAILED)
+                        else -> lost("Desktop tidak terjangkau. Periksa kabel USB, Wi-Fi dan firewall Windows.")
                     }
                 }
         })
@@ -394,7 +427,6 @@ class WifiLink(private val context: Context) {
                 mirror.cable = if (usb) VideoSocket(id) { tls.socket(desktop.pin, VIDEO_PORT) } else null
                 queue.removeCallbacks(deadline)
                 phase = "connected"
-                retryAttempt = 0
                 notifications.select(desktop.id)
                 if (msg.optBoolean("mirror")) mirror.advertise()
                 if (msg.optBoolean("battery")) {
@@ -412,7 +444,11 @@ class WifiLink(private val context: Context) {
                 val epoch = msg.getString("epoch")
                 val sequence = msg.getLong("sequence")
                 if (msg.getString("type") == "session.resume") notifications.resume(epoch, sequence)
-                else notifications.ack(epoch, sequence)
+                else {
+                    // Only a session that works resets the delay, so one that fails at once slows down.
+                    retryAttempt = 0
+                    notifications.ack(epoch, sequence)
+                }
             }
             "error" -> stop(when (msg.getString("code")) {
                 "invalid_qr" -> "QR kedaluwarsa atau sudah digunakan. Buat QR baru."

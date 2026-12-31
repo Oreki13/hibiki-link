@@ -137,6 +137,116 @@ fn reconnect_and_revocation_keep_the_other_phone_and_its_inbox() -> Result<()> {
     Ok(())
 }
 
+// The phone reconnects after a close with a code and stays disconnected after one without.
+#[tokio::test]
+async fn only_a_failed_session_closes_with_a_code() -> Result<()> {
+    use futures_util::{SinkExt, StreamExt};
+    use tokio_rustls::{TlsConnector, rustls};
+    use tokio_tungstenite::tungstenite::Message;
+
+    #[derive(Debug)]
+    struct AnyServer;
+    impl rustls::client::danger::ServerCertVerifier for AnyServer {
+        fn verify_server_cert(
+            &self,
+            _: &rustls::pki_types::CertificateDer<'_>,
+            _: &[rustls::pki_types::CertificateDer<'_>],
+            _: &rustls::pki_types::ServerName<'_>,
+            _: &[u8],
+            _: rustls::pki_types::UnixTime,
+        ) -> Result<rustls::client::danger::ServerCertVerified, rustls::Error> {
+            Ok(rustls::client::danger::ServerCertVerified::assertion())
+        }
+        fn verify_tls12_signature(
+            &self,
+            _: &[u8],
+            _: &rustls::pki_types::CertificateDer<'_>,
+            _: &rustls::DigitallySignedStruct,
+        ) -> Result<rustls::client::danger::HandshakeSignatureValid, rustls::Error> {
+            Ok(rustls::client::danger::HandshakeSignatureValid::assertion())
+        }
+        fn verify_tls13_signature(
+            &self,
+            _: &[u8],
+            _: &rustls::pki_types::CertificateDer<'_>,
+            _: &rustls::DigitallySignedStruct,
+        ) -> Result<rustls::client::danger::HandshakeSignatureValid, rustls::Error> {
+            Ok(rustls::client::danger::HandshakeSignatureValid::assertion())
+        }
+        fn supported_verify_schemes(&self) -> Vec<rustls::SignatureScheme> {
+            vec![rustls::SignatureScheme::ECDSA_NISTP384_SHA384]
+        }
+    }
+
+    // The desktop accepts the P-256 key an Android Keystore holds.
+    let key = rcgen::KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256)?;
+    let cert = rcgen::CertificateParams::new(vec!["phone".into()])?.self_signed(&key)?;
+    let device = crate::identity::fingerprint(cert.der());
+    #[allow(deprecated)]
+    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let config = rustls::ClientConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()?
+        .dangerous()
+        .with_custom_certificate_verifier(Arc::new(AnyServer))
+        .with_client_auth_cert(
+            vec![cert.der().clone()],
+            rustls::pki_types::PrivatePkcs8KeyDer::from(key.serialize_der()).into(),
+        )?;
+    let connector = TlsConnector::from(Arc::new(config));
+
+    let dir = tempfile::tempdir()?;
+    let shared = Hub::new(dir.path().join("test"), |_| {})?;
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
+    listener.set_nonblocking(true)?;
+    let address = listener.local_addr()?;
+    let tls = {
+        let mut hub = shared.lock().unwrap();
+        hub.persist(|identity| {
+            identity.devices.insert(device.clone(), "Phone".into());
+        })?;
+        hub.identity.server(address.ip().to_string())?.0
+    };
+    let (_stop, stopped) = oneshot::channel();
+    tokio::spawn(server::listen(
+        listener,
+        tls,
+        shared.clone(),
+        stopped,
+        Transport::Wifi,
+    ));
+
+    for deliberate in [true, false] {
+        let tcp = tokio::net::TcpStream::connect(address).await?;
+        let tls = connector.connect(address.ip().into(), tcp).await?;
+        let (mut ws, _) = tokio_tungstenite::client_async("wss://desktop/v1", tls).await?;
+        let hello = json!({"v":1,"type":"hello","device_id":device});
+        ws.send(Message::text(hello.to_string())).await?;
+        let ready: Value =
+            serde_json::from_str(ws.next().await.context("no session")??.to_text()?)?;
+        assert_eq!(ready["type"], "session.ready");
+        if deliberate {
+            let session = ready["session_id"].as_str().unwrap().into();
+            shared
+                .lock()
+                .unwrap()
+                .apply(&shared, Action::Disconnect { session })?;
+        } else {
+            ws.send(Message::text("{}")).await?;
+        }
+        let code = tokio::time::timeout(Duration::from_secs(10), async {
+            loop {
+                if let Message::Close(frame) = ws.next().await.context("no close frame")?? {
+                    return anyhow::Ok(frame.map(|frame| u16::from(frame.code)));
+                }
+            }
+        })
+        .await??;
+        assert_eq!(code, (!deliberate).then_some(1011));
+        assert!(shared.lock().unwrap().sessions.is_empty());
+    }
+    Ok(())
+}
+
 // Test fixture only. The emulator maps 10.0.2.2 to the host's loopback.
 #[tokio::test]
 #[ignore = "run with mobile/integration_test/wifi_test.dart on a disposable emulator"]
@@ -171,8 +281,18 @@ async fn emulator_pairing() -> Result<()> {
     let mut viewer = None;
     let checkpoint = "target/notification-checkpoint.txt";
     let mut stage = 0;
+    // Alerts for the notification posted during the outage, and for chat messages
+    let missed = Arc::new(Mutex::new(0));
+    let chats = Arc::new(Mutex::new(0));
     if check_notifications {
         fs::write(checkpoint, "start")?;
+        let (missed, chats) = (missed.clone(), chats.clone());
+        shared.lock().unwrap().notify_toast = Some(Arc::new(move |_, action| {
+            if let crate::toast::Toast::Show { key, chat, .. } = action {
+                *missed.lock().unwrap() += i32::from(key.contains("|missed|"));
+                *chats.lock().unwrap() += i32::from(chat);
+            }
+        }));
     }
     {
         let mut h = shared.lock().unwrap();
@@ -236,14 +356,32 @@ async fn emulator_pairing() -> Result<()> {
             let view = Inbox::combined(h.inboxes.values());
             let items = view["items"].as_array().unwrap();
             let body = items.first().and_then(|item| item["body"].as_str());
+            let chats = *chats.lock().unwrap();
             let done = match stage {
                 0 => view["ready"] == true && view["enabled"] == true && view["access"] == true,
                 1 => items.len() == 1 && body == Some("HibikiFirst"),
                 2 => items.len() == 1 && body == Some("HibikiEdited"),
                 3 => items.len() == 1 && body == Some("Isi disembunyikan"),
-                4 => view["ready"] == true && view["access"] == false && items.is_empty(),
+                4 => items.len() == 2 && body == Some("HibikiMissed"),
+                // The phone stops sharing content after the first outage. The PC then learns
+                // about a new message only from its time.
+                5 => {
+                    !items.is_empty()
+                        && items.iter().all(|item| item["body"] == "Isi disembunyikan")
+                }
+                6 => chats == 1,
+                7 => chats == 2,
+                8 => chats == 3,
+                // A second outage without new notifications
+                9 => sessions.len() >= 3 && view["ready"] == true && chats == 3,
+                10 => sessions.len() >= 4 && chats == 4,
+                11 => view["ready"] == true && view["access"] == false && items.is_empty(),
                 _ => false,
             };
+            ensure!(
+                !view.to_string().contains("HibikiChat"),
+                "hidden text left the phone"
+            );
             if done {
                 stage += 1;
                 fs::write(checkpoint, stage.to_string())?;
@@ -261,7 +399,9 @@ async fn emulator_pairing() -> Result<()> {
     fs::remove_file(fixture)?;
     if check_notifications {
         fs::remove_file(checkpoint)?;
-        assert_eq!(stage, 5);
+        assert_eq!(stage, 12);
+        assert_eq!(*missed.lock().unwrap(), 1);
+        assert_eq!(*chats.lock().unwrap(), 4);
     }
     if check_mirror {
         viewer.context("no video capabilities")?.await??;

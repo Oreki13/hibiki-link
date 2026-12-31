@@ -15,7 +15,10 @@ use tokio::{
 use tokio_rustls::{TlsAcceptor, server::TlsStream};
 use tokio_tungstenite::{
     WebSocketStream, accept_async_with_config,
-    tungstenite::{Message, protocol::WebSocketConfig},
+    tungstenite::{
+        Message,
+        protocol::{CloseFrame, WebSocketConfig, frame::coding::CloseCode},
+    },
 };
 
 use crate::{
@@ -202,8 +205,14 @@ async fn serve(
         return send(&mut ws, json!({"v":1,"type":"error","code":"unpaired"})).await;
     }
     let result = session(&mut ws, &hub, &id, &device, transport, &mut stop, incoming).await;
-    hub.lock().unwrap().disconnect(&device, &id);
-    let _ = timeout(Duration::from_secs(2), ws.close(None)).await;
+    // Disconnect, revoke and a newer session remove this one first, and the phone then stays
+    // away. Otherwise the session failed, and the code tells the phone to reconnect.
+    let failed = hub.lock().unwrap().disconnect(&device, &id);
+    let frame = failed.then(|| CloseFrame {
+        code: CloseCode::Error,
+        reason: "".into(),
+    });
+    let _ = timeout(Duration::from_secs(2), ws.close(frame)).await;
     result
 }
 

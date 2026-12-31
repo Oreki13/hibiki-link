@@ -188,14 +188,17 @@ impl Hub {
         true
     }
 
-    pub fn disconnect(&mut self, device: &str, id: &str) {
-        if self.sessions.get(device).is_some_and(|s| s.id == id) {
+    /// Whether this session was still the phone's current one.
+    pub fn disconnect(&mut self, device: &str, id: &str) -> bool {
+        let current = self.sessions.get(device).is_some_and(|s| s.id == id);
+        if current {
             self.sessions.remove(device);
             if let Some(inbox) = self.inboxes.get_mut(device) {
                 inbox.offline();
             }
             self.changed();
         }
+        current
     }
 
     pub fn session(&self, id: &str) -> Option<&Session> {

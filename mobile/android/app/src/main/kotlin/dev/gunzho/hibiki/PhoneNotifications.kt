@@ -6,6 +6,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import android.os.Bundle
 import android.os.Process
 import android.provider.Settings
 import android.service.notification.NotificationListenerService
@@ -65,13 +66,26 @@ class PhoneNotifications : NotificationListenerService() {
 }
 
 private fun uuid() = UUID.randomUUID().toString()
+// An older notification still reaches the PC list, without a late popup.
+private const val MISSED_MS = 5 * 60_000L
+// Edits that stay silent on the PC, such as download progress, do not change it.
+private class Alert(val sequence: Long, val postedAt: Long)
+// `item` is what the PC gets. `message` never leaves the phone: it tells a new chat message from
+// a repost when the text is hidden. Null if there is no incoming message to compare.
+private class Row(val item: JSONObject, private val message: Int?) {
+    fun same(old: Row) = (message == null || message == old.message) &&
+        listOf("title", "body", "chat", "app").all { item.get(it) == old.item.get(it) }
+    // The PC alerts for a new row and for an edited chat (popup.rs).
+    fun alerts(old: Row?) = old == null || (item.getBoolean("chat") && !same(old))
+}
 private val sensitive = Regex("""(?i)\b(otp|pin|passcode|password|verification|verifikasi|sandi)\b|(?<!\d)\d{4,8}(?!\d)""")
 
 // All calls run on WifiLink's serial queue. Keep only one peer's active set in RAM.
 class NotificationSync(private val app: Context, private val send: (JSONObject) -> Unit) {
     private val prefs = app.getSharedPreferences("notifications.v1", Context.MODE_PRIVATE)
-    private val current = mutableMapOf<String, JSONObject>()
-    private val pending = ArrayDeque<JSONObject>()
+    private val current = mutableMapOf<String, Row>()
+    // The latest alert of each notification, until the PC confirms its sequence.
+    private val unconfirmed = mutableMapOf<String, Alert>()
     private var desktop: String? = null
     private var epoch = uuid()
     private var sequence = 0L
@@ -116,7 +130,7 @@ class NotificationSync(private val app: Context, private val send: (JSONObject) 
     fun attach(source: PhoneNotifications, connected: Boolean) {
         if (!connected && listener !== source) return
         listener = if (connected) source else null
-        reset()
+        snapshot(known = null)
     }
 
     fun select(id: String?) {
@@ -131,25 +145,19 @@ class NotificationSync(private val app: Context, private val send: (JSONObject) 
         epoch = uuid()
         sequence = 0
         current.clear()
-        pending.clear()
-        if (streaming) snapshot()
+        unconfirmed.clear()
+        snapshot(known = null)
     }
 
+    // The snapshot holds every active notification, so no separate event needs a resend.
     fun resume(id: String, last: Long) {
+        ack(id, last)
         streaming = true
-        if (epoch == id && listener?.available() == true &&
-            pending.firstOrNull()?.optLong("sequence") == last + 1) {
-            for (event in pending) {
-                if (listener?.available() != true) break
-                send(event.put("historical", true))
-            }
-        }
         snapshot()
     }
 
     fun ack(id: String, last: Long) {
-        if (id != epoch || last > sequence) return
-        while (pending.isNotEmpty() && pending.first().getLong("sequence") <= last) pending.removeFirst()
+        if (id == epoch && last <= sequence) unconfirmed.values.removeAll { it.sequence <= last }
     }
 
     private fun active(): List<StatusBarNotification> {
@@ -159,42 +167,76 @@ class NotificationSync(private val app: Context, private val send: (JSONObject) 
     }
 
     // A malformed third-party notification must not bring down the connection.
-    private fun record(sbn: StatusBarNotification): JSONObject? = try {
+    private fun record(sbn: StatusBarNotification): Row? = try {
         filtered(sbn)
     } catch (_: RuntimeException) {
         null
     }
 
-    private fun filtered(sbn: StatusBarNotification): JSONObject? {
+    private fun filtered(sbn: StatusBarNotification): Row? {
         val n = sbn.notification
         val pkg = sbn.packageName
         if (sbn.user != Process.myUserHandle() || pkg == app.packageName || pkg !in allowed ||
             n.visibility == Notification.VISIBILITY_SECRET || n.flags and Notification.FLAG_GROUP_SUMMARY != 0 ||
             sbn.key.length > 1024) return null
         val share = content
-        val title = if (share) n.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty() else ""
-        val body = if (share) (n.extras.getCharSequence(Notification.EXTRA_BIG_TEXT)
-            ?: n.extras.getCharSequence(Notification.EXTRA_TEXT))?.toString().orEmpty() else ""
+        // Hidden text only serves to compare, so a notification without readable text still counts.
+        val (title, body) = runCatching {
+            n.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty() to
+                (n.extras.getCharSequence(Notification.EXTRA_BIG_TEXT)
+                    ?: n.extras.getCharSequence(Notification.EXTRA_TEXT))?.toString().orEmpty()
+        }.getOrElse { if (share) throw it else "" to "" }
         val hidden = !share || sensitive.containsMatchIn("$title $body")
-        return JSONObject().put("notification_key", sbn.key).put("package", pkg)
-            .put("app", label(pkg)).put("chat", n.category == Notification.CATEGORY_MESSAGE)
+        val chat = n.category == Notification.CATEGORY_MESSAGE
+        val item = JSONObject().put("notification_key", sbn.key).put("package", pkg)
+            .put("app", label(pkg)).put("chat", chat)
             .put("title", if (hidden) "" else title.take(160))
             .put("body", if (hidden) "Isi disembunyikan" else body.take(800))
             .put("posted_at_ms", sbn.postTime)
+        return Row(item, if (chat) latest(sbn, "$title\n$body") else null)
+    }
+
+    // Time and text of the last incoming message, or `text` if the app lists no messages. The time
+    // tells two equal texts apart. The user's own messages have no sender and do not count.
+    @Suppress("DEPRECATION")
+    private fun latest(sbn: StatusBarNotification, text: String): Int? {
+        try {
+            val messages = sbn.notification.extras.getParcelableArray(Notification.EXTRA_MESSAGES)
+                .orEmpty().filterIsInstance<Bundle>()
+            if (messages.isEmpty()) return text.hashCode()
+            val last = messages.lastOrNull { it.containsKey("sender") } ?: return null
+            // Android 15+ replaces sensitive messages by one with an empty sender and the time of this
+            // read. It keeps `when`, which stays the same if the app reposts the same message.
+            val redacted = last.getCharSequence("sender")?.length == 0
+            val shown = sbn.notification.`when`
+            val time = if (!redacted) last.getLong("time") else if (shown > 0) shown else sbn.postTime
+            return "$time\n${last.getCharSequence("text")}".hashCode()
+        } catch (_: RuntimeException) {
+            return text.hashCode()
+        }
     }
 
     private fun message(type: String) = JSONObject().put("type", "notification.$type")
         .put("epoch", epoch).put("sequence", sequence)
 
-    private fun snapshot() {
+    // Android can list a notification before its change arrives here. It then counts as an alert,
+    // unless the earlier rows are unknown.
+    private fun snapshot(known: Map<String, Row>? = current.toMap()) {
         current.clear()
         if (allowed.isNotEmpty()) for (sbn in active().sortedByDescending { it.postTime }) {
             if (current.size == 512) break
-            record(sbn)?.let { current[sbn.key] = it }
+            val row = record(sbn) ?: continue
+            current[sbn.key] = row
+            if (known != null && row.alerts(known[sbn.key])) unconfirmed[sbn.key] = Alert(++sequence, sbn.postTime)
         }
         val access = listener?.available() == true
         if (!access) current.clear()
-        val parts = current.values.chunked(12).ifEmpty { listOf(emptyList()) }
+        if (!streaming) return
+        // The PC has one popup, so mark only the newest alert it missed.
+        val recent = System.currentTimeMillis() - MISSED_MS
+        unconfirmed.filter { (key, alert) -> key in current && alert.postedAt >= recent }
+            .maxByOrNull { it.value.postedAt }?.let { current.getValue(it.key).item.put("missed", true) }
+        val parts = current.values.map { it.item }.chunked(12).ifEmpty { listOf(emptyList()) }
         val id = uuid()
         for ((index, rows) in parts.withIndex()) {
             if (access && listener?.available() != true) return
@@ -204,26 +246,25 @@ class NotificationSync(private val app: Context, private val send: (JSONObject) 
         }
     }
 
+    // Also tracks changes while disconnected, so that the next snapshot can mark what the PC missed.
     fun change(source: PhoneNotifications, sbn: StatusBarNotification, removed: Boolean) {
-        if (!streaming || source !== listener || !source.available() || sbn.packageName !in allowed) return
-        val item = if (removed) null else record(sbn)
+        if (source !== listener || !source.available() || sbn.packageName !in allowed) return
+        val row = if (removed) null else record(sbn)
         val old = current[sbn.key]
-        if (item == null && old == null) return
-        if (item != null && old != null && listOf("title","body","chat","app")
-                .all { item.get(it) == old.get(it) }) return
-        if (item != null && old == null && current.size >= 512) return snapshot()
+        if (row == null && old == null) return
+        if (row != null && old != null && row.same(old)) return
+        if (row != null && old == null && current.size >= 512) return snapshot()
         if (!source.available()) return
         sequence++
-        val event = if (item == null) {
+        val event = if (row == null) {
             current.remove(sbn.key)
+            unconfirmed.remove(sbn.key)
             message("remove").put("notification_key", sbn.key)
         } else {
-            current[sbn.key] = item
-            message("upsert").apply { for (key in item.keys()) put(key, item.get(key)) }
+            if (row.alerts(old)) unconfirmed[sbn.key] = Alert(sequence, sbn.postTime)
+            current[sbn.key] = row
+            message("upsert").apply { for (key in row.item.keys()) put(key, row.item.get(key)) }
         }
-        event.put("event_id",uuid())
-        if (pending.size == 128) pending.removeFirst()
-        pending.addLast(event)
-        send(event)
+        if (streaming) send(event.put("event_id",uuid()))
     }
 }
