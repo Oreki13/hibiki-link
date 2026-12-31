@@ -14,6 +14,10 @@
 Thumbs.db
 Desktop.ini
 
+# Local research notes and reports
+/reports/
+/research_notes/
+
 # Local configuration and credentials
 .env
 .env.*
