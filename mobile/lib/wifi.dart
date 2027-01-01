@@ -45,5 +45,11 @@ class WifiState {
   final List<Desktop> devices;
   bool get connected => phase == 'connected';
   bool get usb => transport == 'usb';
+  bool get relay => transport == 'relay';
+  String get route => usb
+      ? 'Kabel USB'
+      : relay
+      ? 'Internet lewat relay'
+      : 'Wi-Fi lokal';
   bool get busy => phase != 'idle' && !connected;
 }

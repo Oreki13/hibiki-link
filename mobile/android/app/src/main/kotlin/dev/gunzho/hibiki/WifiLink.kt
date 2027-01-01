@@ -4,6 +4,8 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.net.ConnectivityManager
+import android.net.Network
 import android.os.BatteryManager
 import android.service.notification.StatusBarNotification
 import android.os.Build
@@ -16,19 +18,29 @@ import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import okio.ByteString
 import org.json.JSONObject
+import java.io.IOException
 import java.net.InetAddress
+import java.security.cert.CertificateException
 import javax.net.ssl.SSLException
+import javax.net.ssl.SSLPeerUnverifiedException
 
 private const val PORT = 8443
 // ADB reverse forwards these loopback ports to the desktop (doc 04 · Endpoint dan autentikasi).
 private const val USB_PORT = 27183
 private const val VIDEO_PORT = 27184
+// OkHttp's code for a close frame without one: the desktop ended the session on purpose.
+private const val CLOSED_ON_PURPOSE = 1005
+private const val TLS_FAILED = "Verifikasi TLS gagal. Periksa identitas desktop dan pindai QR baru."
 
-private data class Desktop(val pin: String, val ip: String, val name: String) {
+// In the order they are tried.
+private enum class Route(val id: String) { USB("usb"), WIFI("wifi"), RELAY("relay") }
+
+private data class Desktop(val pin: String, val ip: String, val name: String, val relay: Relay? = null) {
     val id get() = pin.take(32)
     val quickMirrorKey get() = "quickMirror.$id"
     val mirrorAudioKey get() = "mirrorAudio.$id"
     fun view() = mapOf("id" to id, "name" to name, "ip" to ip)
+    fun saved() = JSONObject(view()).put("pin", pin).putOpt("relay", relay?.json()).toString()
 
     companion object {
         fun scan(raw: String): Pair<Desktop, String> {
@@ -60,8 +72,8 @@ class WifiLink(private val context: Context) {
     private var socket: WebSocket? = null
     private var peer: Desktop? = null
     private var phase = "idle"
-    // Whether the current attempt or session runs over the USB cable.
-    private var usb = false
+    // Of the current attempt or session.
+    private var route = Route.WIFI
     private var requestId: String? = null
     private var session: String? = null
     private var code: String? = null
@@ -130,17 +142,37 @@ class WifiLink(private val context: Context) {
 
     private var retryAttempt = 0
     private val retry = Runnable { peer?.let { connect(it, null) } }
-    private val deadline = Runnable { stop("Waktu habis. Buat ulang QR di desktop.") }
-    // A cable attempt that hangs (a stuck ADB transport) moves on to Wi-Fi. Set by open().
+    private val deadline = Runnable { lost("Waktu habis. Buat ulang QR di desktop.") }
+    // An attempt that hangs (a stuck ADB transport, a PC on another network) moves on to the next
+    // route. Set by open().
     private var stalled: Runnable? = null
 
     init {
+        // A new default network, such as home Wi-Fi, retries now. That also replaces an attempt
+        // still waiting on the old network. Android may refuse the callback: the delays still work.
+        runCatching {
+            context.getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(
+                object : ConnectivityManager.NetworkCallback() {
+                    override fun onAvailable(network: Network) {
+                        queue.post {
+                            // The relay is the last choice: another network may reach the PC itself.
+                            val replace = phase == "connected" && route == Route.RELAY
+                            if (replace) retryLater("Jaringan berganti. Menyambung kembali…")
+                            else if (retryAttempt == 0 || phase == "connected") return@post
+                            retryAttempt = 1
+                            phase = "retry"
+                            retry.run()
+                        }
+                    }
+                })
+        }
         queue.post {
             for ((id, value) in prefs.all) {
                 if (value !is String) continue
                 runCatching {
                     val json = JSONObject(value)
-                    val pc = Desktop(json.getString("pin"), json.getString("ip"), json.getString("name"))
+                    val relay = json.optJSONObject("relay")?.let { runCatching { Relay.parse(it) }.getOrNull() }
+                    val pc = Desktop(json.getString("pin"), json.getString("ip"), json.getString("name"), relay)
                     if (pc.id == id && id.length == 32) trusted[id] = pc
                 }
             }
@@ -235,7 +267,7 @@ class WifiLink(private val context: Context) {
         "quickMirror" to peer?.quickMirrorKey?.takeIf { prefs.contains(it) }?.let { prefs.getBoolean(it, false) },
         "mirrorAudio" to peer?.takeIf { Build.VERSION.SDK_INT >= 29 }?.let { prefs.getBoolean(it.mirrorAudioKey, true) },
         "control" to mirror.control, "remote" to (mirror.remote != null),
-        "transport" to (if (phase != "connected") null else if (usb) "usb" else "wifi"),
+        "transport" to (if (phase == "connected") route.id else null),
         "deviceName" to Build.MODEL.take(30), "appVersion" to appVersion,
         "phase" to phase, "peer" to peer?.view(), "code" to code, "request" to requestId,
         "devices" to trusted.values.map { it.view() }, "error" to error
@@ -271,7 +303,12 @@ class WifiLink(private val context: Context) {
         context.stopService(Intent(context,ConnectionService::class.java))
     }
 
-    private fun retryLater() {
+    // Once a session worked, only the user, the desktop or a protocol error ends the attempts.
+    // A first attempt reports its error at once, because the user is waiting for it.
+    private fun lost(error: String, waiting: String = "Koneksi desktop terputus. Mencoba menyambung kembali…") =
+        if (phase == "connected" || retryAttempt > 0) retryLater(waiting) else stop(error)
+
+    private fun retryLater(message: String) {
         val target = peer ?: return stop()
         close(retain = true)
         peer = target
@@ -279,14 +316,14 @@ class WifiLink(private val context: Context) {
         val delay = (1000L shl retryAttempt.coerceAtMost(5)).coerceAtMost(30000)
         retryAttempt++
         queue.postDelayed(retry, delay - kotlin.random.Random.nextLong(delay / 5))
-        update("Koneksi desktop terputus. Mencoba menyambung kembali…")
+        update(message)
     }
 
     private fun send(type: String) = JSONObject().put("v", 1).put("type", type)
     private fun JSONObject.transmit() = socket?.send(toString()) == true
     private fun hello() {
         phase = "hello"
-        check(send("hello").put("device_id", tls.id).transmit())
+        if (!send("hello").put("device_id", tls.id).transmit()) socket?.cancel()
         queue.removeCallbacks(deadline)
         queue.postDelayed(deadline, 15000)
         update()
@@ -298,23 +335,38 @@ class WifiLink(private val context: Context) {
         peer = desktop
         phase = "connecting"
         update()
-        open(desktop, token, usb = true)
+        open(desktop, token, Route.USB)
     }
 
-    // The cable first: without ADB reverse the loopback port refuses at once. A failed USB
-    // attempt, including another desktop's key on the cable, falls back to Wi-Fi.
-    private fun open(desktop: Desktop, token: String?, usb: Boolean) {
-        this.usb = usb
-        val host = if (usb) "127.0.0.1:$USB_PORT" else "${desktop.ip}:$PORT"
+    // The cable first: without ADB reverse the loopback port refuses at once. A failed attempt,
+    // including another desktop's key on the cable or at the same address, moves on to the next
+    // route. Pairing never uses the relay.
+    private fun open(desktop: Desktop, token: String?, route: Route) {
+        this.route = route
+        val bridge = if (route != Route.RELAY) null else try {
+            RelayBridge(checkNotNull(desktop.relay))
+        } catch (_: IOException) {
+            return lost("HP tidak bisa membuka sambungan ke relay.")
+        }
+        val host = when (route) {
+            Route.USB -> "127.0.0.1:$USB_PORT"
+            Route.WIFI -> "${desktop.ip}:$PORT"
+            Route.RELAY -> "127.0.0.1:${checkNotNull(bridge).port}"
+        }
+        val next = when (route) {
+            Route.USB -> Route.WIFI
+            Route.WIFI -> Route.RELAY.takeIf { token == null && desktop.relay != null }
+            Route.RELAY -> null
+        }
         val request = Request.Builder().url("wss://$host/v1").build()
         queue.removeCallbacks(deadline)
         queue.postDelayed(deadline, 15000)
         stalled?.let(queue::removeCallbacks)
         // Replacing the socket drops the stalled one's late callbacks, onOpen included.
-        stalled = if (!usb) null else Runnable {
+        stalled = if (next == null) null else Runnable {
             if (phase == "connecting") {
                 socket?.cancel()
-                open(desktop, token, usb = false)
+                open(desktop, token, next)
             }
         }.also { queue.postDelayed(it, 5000) }
         socket = tls.client(desktop.pin).newWebSocket(request, object : WebSocketListener() {
@@ -339,17 +391,31 @@ class WifiLink(private val context: Context) {
             override fun onMessage(webSocket: WebSocket, bytes: ByteString) =
                 webSocket.dispatch { stop("Pesan desktop tidak valid.") }
             override fun onClosing(webSocket: WebSocket, code: Int, reason: String) =
-                webSocket.dispatch { stop("Koneksi ditutup oleh desktop.") }
+                webSocket.dispatch {
+                    val message = "Koneksi ditutup oleh desktop."
+                    if (code == CLOSED_ON_PURPOSE) stop(message) else lost(message)
+                }
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) =
                 webSocket.dispatch {
                     when {
-                        usb && phase == "connecting" -> open(desktop, token, usb = false)
-                        t is SSLException -> stop("Verifikasi TLS gagal. Periksa identitas desktop dan pindai QR baru.")
-                        phase == "connected" || retryAttempt > 0 -> retryLater()
-                        else -> stop("Desktop tidak terjangkau. Periksa kabel USB, Wi-Fi dan firewall Windows.")
+                        next != null && phase == "connecting" -> open(desktop, token, next)
+                        bridge?.problem != null -> lost(bridge.problem!!, "${bridge.problem} Mencoba lagi…")
+                        // On another network a different device can answer at the desktop's address.
+                        generateSequence(t) { it.cause }
+                            .any { it is CertificateException || it is SSLPeerUnverifiedException } -> lost(TLS_FAILED,
+                            "PC tidak dikenali di jaringan ini. Mencoba lagi… Jika PC dipasang ulang, batalkan lalu pindai QR baru.")
+                        t is SSLException -> lost(TLS_FAILED)
+                        else -> lost("Desktop tidak terjangkau. Periksa kabel USB, Wi-Fi dan firewall Windows.")
                     }
                 }
         })
+    }
+
+    private fun remember(desktop: Desktop): Boolean {
+        if (!prefs.edit().putString(desktop.id, desktop.saved()).commit()) return false
+        trusted[desktop.id] = desktop
+        peer = desktop
+        return true
     }
 
     private fun receive(msg: JSONObject) {
@@ -378,23 +444,23 @@ class WifiLink(private val context: Context) {
             }
             "pair.ok" -> {
                 require(phase == "waiting" && msg.getString("request_id") == requestId)
-                val saved = JSONObject(desktop.view()).put("pin", desktop.pin)
-                if (!prefs.edit().putString(desktop.id, saved.toString()).commit()) {
-                    return stop("Gagal menyimpan desktop. Pindai ulang QR.")
-                }
-                trusted[desktop.id] = desktop
+                if (!remember(desktop)) return stop("Gagal menyimpan desktop. Pindai ulang QR.")
                 code = null
                 requestId = null
                 hello()
             }
             "session.ready" -> {
-                require(phase == "hello" && msg.getString("transport") == if (usb) "usb" else "wifi")
+                require(phase == "hello" && msg.getString("transport") == route.id)
                 val id = msg.getString("session_id").also { require(it.isNotBlank()) }
                 session = id
-                mirror.cable = if (usb) VideoSocket(id) { tls.socket(desktop.pin, VIDEO_PORT) } else null
+                // Null means the desktop stopped using a relay. An older desktop sends nothing.
+                if (msg.has("relay")) {
+                    val relay = msg.optJSONObject("relay")?.let { runCatching { Relay.parse(it) }.getOrNull() }
+                    if (relay != desktop.relay) remember(desktop.copy(relay = relay))
+                }
+                mirror.cable = if (route == Route.USB) VideoSocket(id) { tls.socket(desktop.pin, VIDEO_PORT) } else null
                 queue.removeCallbacks(deadline)
                 phase = "connected"
-                retryAttempt = 0
                 notifications.select(desktop.id)
                 if (msg.optBoolean("mirror")) mirror.advertise()
                 if (msg.optBoolean("battery")) {
@@ -412,7 +478,11 @@ class WifiLink(private val context: Context) {
                 val epoch = msg.getString("epoch")
                 val sequence = msg.getLong("sequence")
                 if (msg.getString("type") == "session.resume") notifications.resume(epoch, sequence)
-                else notifications.ack(epoch, sequence)
+                else {
+                    // Only a session that works resets the delay, so one that fails at once slows down.
+                    retryAttempt = 0
+                    notifications.ack(epoch, sequence)
+                }
             }
             "error" -> stop(when (msg.getString("code")) {
                 "invalid_qr" -> "QR kedaluwarsa atau sudah digunakan. Buat QR baru."

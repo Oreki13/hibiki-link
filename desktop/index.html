@@ -242,6 +242,18 @@
         <div class="setting-row"><div><strong>Port server lokal</strong><p>Koneksi WebSocket terenkripsi di jaringan lokal.</p></div><output id="settings-port">8443</output></div>
         <div class="setting-row"><div><strong>Mulai otomatis saat Windows menyala</strong></div><span class="subtle">Belum tersedia</span></div>
       </section>
+      <section class="setting-panel" aria-labelledby="desktop-settings-relay">
+        <h2 class="row" id="desktop-settings-relay"><span class="icon" aria-hidden="true">public</span>Koneksi Beda Jaringan</h2>
+        <form class="setting-row" id="relay">
+          <label for="relay-url"><strong>Alamat relay</strong><small>Relay meneruskan notifikasi terenkripsi saat HP di jaringan lain. Setelah menyimpan, sambungkan HP sekali lewat Wi-Fi atau USB.</small></label>
+          <div class="row">
+            <input id="relay-url" type="text" inputmode="url" autocomplete="off" spellcheck="false" maxlength="200" placeholder="wss://relay.contoh.com" />
+            <button class="primary">Simpan</button>
+            <button type="button" class="quiet revoke" id="relay-off" hidden>Matikan</button>
+          </div>
+        </form>
+        <p class="subtle" id="relay-status" role="status">Tidak aktif.</p>
+      </section>
       <section class="setting-panel" aria-labelledby="desktop-settings-media">
         <h2 class="row" id="desktop-settings-media"><span class="icon" aria-hidden="true">notifications_active</span>Notifikasi &amp; Mirror</h2>
         <label class="setting-row" for="preview"><span><strong>Tampilkan isi pesan di dashboard dan popup</strong><small>Pengaturan isi yang dikirim ke PC dikelola di HP.</small></span><input class="setting-switch" type="checkbox" role="switch" id="preview" checked /></label>

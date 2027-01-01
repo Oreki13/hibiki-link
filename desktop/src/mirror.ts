@@ -23,6 +23,7 @@ export function renderMirror(phone: Phone | null, name: string) {
   const caps = phone?.capabilities;
   el("mirror-name").textContent = name && name + " · ";
   const usb = phone?.transport === "usb";
+  const relay = phone?.transport === "relay";
   el("mirror-online").hidden = !phone;
   el("mirror-online").lastChild!.textContent = transportLabel(phone);
   el("transport").textContent = transportLabel(phone);
@@ -45,7 +46,7 @@ export function renderMirror(phone: Phone | null, name: string) {
   const reset = () => {
     el("transport").textContent = transportLabel(phone);
     el("codec").textContent = caps?.codecs.join(" / ") || "WebRTC";
-    el("network-stat").textContent = !phone ? "Hubungkan HP" : usb ? "ADB reverse" : phone.ip;
+    el("network-stat").textContent = !phone ? "Hubungkan HP" : usb ? "ADB reverse" : relay ? "Hanya notifikasi" : phone.ip;
     el("encryption").textContent = usb ? "WebCodecs · TLS" : "WebRTC · DTLS-SRTP";
     el("actual").textContent = "Kualitas mengikuti resolusi sumber dan kondisi " + (usb ? "encoder HP." : "jaringan.");
     showMode();
@@ -66,6 +67,7 @@ export function renderMirror(phone: Phone | null, name: string) {
   };
   if (!phone || !caps?.codecs.length || !caps.profiles.length) {
     note.textContent = !phone ? "Hubungkan kembali HP untuk memulai mirror."
+      : relay ? "Mirror belum tersedia lewat internet. Hubungkan HP lewat Wi-Fi yang sama atau kabel USB."
       : "Mirror belum tersedia. Pastikan aplikasi HP sudah diperbarui dan mendukung WebRTC.";
     return;
   }

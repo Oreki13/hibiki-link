@@ -10,6 +10,7 @@ Kontrak Hibiki Link versi 1 untuk Android dan Windows. Nama pesan, satuan, atura
 |---|---|
 | Wi-Fi | Windows mengiklankan `_hibiki-link._tcp.local.` dengan port kontrol dan versi. Android mencari tipe layanan yang sama. Jangan cantumkan token atau informasi pengguna. QR atau IP manual tetap tersedia. |
 | USB | Android menghubungi `127.0.0.1:27183` untuk kontrol dan `127.0.0.1:27184` untuk video. Windows memasang ADB reverse pada perangkat USB terpilih. |
+| Relay | Opsional. Kedua pihak menghubungi server relay milik pengguna lewat WSS. Sesi kontrol yang sama berjalan di dalamnya. Lihat [Jalur relay](#jalur-relay). |
 | Kontrol | WSS, satu objek JSON UTF-8 per pesan. Batas awal 256 KiB per pesan. Tolak format tidak valid, versi mayor berbeda dan payload berlebih. |
 | Video | Wi-Fi menggunakan WebRTC. USB menggunakan TCP dengan TLS dan identitas peer yang sama dengan kanal kontrol. |
 
@@ -42,6 +43,35 @@ Jika desktop menyertakan `battery: true` pada `session.ready`, Android mengirim 
 
 Desktop menerima satu sesi aktif per identitas HP. HP lain dapat memasangkan dan menyambung sementara sesi yang sudah ada tetap aktif. Sambungan ulang dengan identitas yang sama mengganti sesi lama HP itu saja. Desktop merutekan notifikasi, baterai, mirror, serta socket video USB menggunakan identitas HP dan ID sesi yang sesuai.
 
+### Jalur relay
+
+Jalur ini dipakai saat HP dan PC tidak berada di jaringan yang sama. PC dan HP sama-sama membuka koneksi keluar ke [relay](../relay/README.md), lalu relay meneruskan byte di antara keduanya. TLS dua arah dan WSS yang sama dengan Wi-Fi berjalan utuh di dalamnya. Relay hanya melihat byte terenkripsi, alamat IP, waktu dan ukuran data.
+
+Pengguna mengisi alamat relay di PC. PC membuat dua jenis kode acak 256 bit, ditulis sebagai 64 karakter heksadesimal dan disimpan dengan DPAPI.
+
+| Kode | Pemegang | Kegunaan |
+|---|---|---|
+| `secret` | PC, dikirim ke relay | Membuka ruang PC. |
+| `room` | PC dan HP | SHA-256 dari byte `secret`. Alamat ruang. |
+| `dial` | PC dan satu HP | Izin memanggil ruang. Relay menerima SHA-256-nya dari PC. Dibuat saat HP pertama kali tersambung dengan relay aktif dan dihapus saat akses HP dicabut. |
+
+**Membagikan kode** · `session.ready` memuat `relay` berisi `url`, `room` dan `dial`. Pesan ini hanya dikirim ke HP tepercaya di dalam sesi terenkripsi, lewat jalur apa pun, sehingga HP yang sudah dipasangkan tidak perlu memindai QR lagi. `relay: null` berarti relay dimatikan dan HP menghapus kode lama. Tanpa kolom itu HP mempertahankan kode yang ada. Alamat baru selalu memakai kode baru. Jika pengaturan berubah, PC menutup sesi dengan kode 1011 agar HP menyambung lagi dan menerima perubahan.
+
+| Pesan ke relay, teks pertama di setiap WebSocket | Hasil |
+|---|---|
+| PC: `{"v":1,"type":"listen","secret":…,"dials":[…]}` | Relay membalas `listening` dan menahan ruang selama koneksi hidup. Koneksi baru dengan `secret` yang sama mengganti yang lama. PC mengirim pesan yang sama lagi saat daftar HP berubah, dan ping setiap 30 detik. |
+| HP: `{"v":1,"type":"dial","room":…,"dial":…}` | Jika kode cocok, relay mengirim `{"v":1,"type":"dial","ticket":…}` ke PC. HP boleh langsung mengirim byte TLS. |
+| PC: `{"v":1,"type":"accept","ticket":…}` pada koneksi baru | Relay menyambungkan kedua koneksi. Setelah itu hanya frame biner yang diteruskan, maksimal 64 KiB. Tiket berlaku sekali selama 7 detik. |
+
+Relay menutup koneksi dengan 4403 jika kode HP tidak terdaftar, 4404 jika PC tidak ada, 4408 jika PC tidak menjawab, 4409 jika ruang diambil alih koneksi baru dari PC yang sama, dan 4429 jika batas tercapai.
+
+- `session.ready` memuat `transport: "relay"` dan `mirror: false`. Mirror, audio dan kendali tidak tersedia di jalur ini. `pair.start` ditolak, sehingga pairing tetap memerlukan jaringan lokal atau kabel.
+- Android mencoba USB, Wi-Fi, lalu relay. Sebuah percobaan yang gagal atau belum selesai dalam lima detik dilanjutkan ke jalur berikutnya. Percobaan ulang selalu mulai lagi dari USB. Sesi relay juga disambungkan ulang dari awal saat Android beralih ke jaringan baru, karena PC mungkin sudah terjangkau langsung.
+- Android menyambungkan TLS melalui port loopback sementara, sehingga sertifikat desktop memakai alamat 127.0.0.1 seperti pada USB. Pin dan sertifikat klien diperiksa seperti biasa.
+- Alamat relay memakai `wss://` dengan sertifikat publik. Build debug juga menerima `ws://` untuk uji emulator.
+
+> **Uji R-01** · Pasangkan HP lewat Wi-Fi dengan relay aktif, lalu pindahkan HP ke data seluler. HP tersambung lagi dengan label internet dan notifikasi baru memunculkan popup di PC. Kembalikan HP ke Wi-Fi yang sama. Sesi berpindah ke Wi-Fi tanpa popup berulang.
+
 ## Pengiriman dan sinkronisasi notifikasi
 
 Setiap pesan setelah handshake membawa `v`, `session_id` dan `type`. ID sesi berubah setiap koneksi. `request_id` memasangkan perintah dan respons. Waktu kalender dalam milidetik Unix, ukuran dalam byte dan laju data dalam bit per detik.
@@ -63,24 +93,32 @@ Setiap pesan setelah handshake membawa `v`, `session_id` dan `type`. ID sesi ber
 |---|---|
 | `notification.upsert` | Buat atau perbarui record berdasarkan perangkat dan notification_key. Event yang sama hanya diproses sekali. |
 | `notification.remove` | Hapus record beserta toast bila ada. Penghapusan kedua aman diabaikan. |
-| `notification.ack` | Windows mengonfirmasi epoch dan sequence tertinggi yang diproses berurutan. Android membuang event yang sudah diakui dari buffer terbatas. |
-| `session.resume` | Windows mengirim epoch dan posisi terakhir. Jika epoch cocok dan buffer lengkap, kirim ulang perubahan sesudah posisi itu tanpa toast historis. |
+| `notification.ack` | Windows mengonfirmasi epoch dan sequence tertinggi yang diproses berurutan. Notifikasi yang belum dikonfirmasi dianggap belum diterima PC. |
+| `session.resume` | Windows mengirim epoch dan posisi terakhir. Android menganggap posisi itu sebagai konfirmasi jika epoch cocok, lalu mengirim snapshot. |
 | `notification.snapshot` | Kirim daftar aktif pada batas sequence tertentu. Pecah menjadi bagian bernomor mulai 0 dengan snapshot_id dan jumlah bagian. Daftar kosong tetap dikirim. |
 
 ### Profil notifikasi Wi-Fi yang diimplementasikan
 
-- Sesudah `session.ready`, Windows meminta `session.resume` dengan `epoch` dan `sequence`. Desktop baru memakai string kosong dan 0. Android menyimpan maksimal 128 event yang belum diakui di RAM. Pengiriman ulang memakai ID yang sama, sesi baru dan `historical: true`.
+- Sesudah `session.ready`, Windows meminta `session.resume` dengan `epoch` dan `sequence`. Desktop baru memakai string kosong dan 0. Android selalu membalas dengan snapshot dan tidak mengirim ulang event satu per satu. Desktop tetap menerima event `historical: true` dari HP versi lama tanpa memunculkan popup.
+- Selama koneksi terputus dan mencoba ulang, Android tetap mencatat perubahan di RAM. Notifikasi baru dan item chat yang berubah dihitung sebagai peringatan. Perubahan lain, misalnya progres unduhan, tidak. Satu item snapshot memuat `missed: true`, yaitu peringatan terbaru yang belum dikonfirmasi PC dan terjadi kurang dari lima menit lalu menurut jam HP. Desktop memunculkan popup untuk item itu hanya pada snapshot pertama setiap sesi. Item lainnya hanya masuk ke daftar. Notifikasi yang sudah dihapus di HP tidak dikirim. Versi lama mengabaikan kolom ini.
 - Android mengirim ulang daftar aktif setelah resume, perubahan pilihan aplikasi, atau perubahan akses. Tiap `notification.snapshot` memuat `epoch`, `sequence`, `snapshot_id`, `part` (berawal dari 0), `parts`, `items`, `access` (listener siap) dan `enabled` (ada aplikasi terpilih). Satu antrean Kotlin menyelesaikan seluruh bagian sebelum perubahan berikutnya. Daftar kosong memakai satu bagian. Batas saat ini 512 notifikasi aktif dan 12 per bagian.
 - Setiap item memuat `notification_key`, `package`, `app` (label), `chat` (kategori pesan), `title`, `body` dan `posted_at_ms`. Upsert menambahkan `event_id`, `epoch` dan `sequence`. Remove memakai tiga kolom itu dan `notification_key`. ACK mengembalikan `epoch` dan `sequence` setelah perubahan atau bagian terakhir snapshot diterima. Celah urutan memicu resume.
+- Item chat dianggap berubah jika kolom yang terlihat berubah atau ada pesan masuk baru, termasuk saat isinya disamarkan. Android mengenali pesan baru dari waktu dan teks pesan masuk terakhir, atau dari judul dan isi asli jika aplikasi tidak menyertakan daftar pesan. Data pembanding ini hanya ada di RAM HP. Jika isi disamarkan, desktop hanya menerima `posted_at_ms` baru dan memunculkan popup. Notifikasi yang dipasang ulang tanpa pesan masuk baru, misalnya setelah pengguna membalas, tidak menghasilkan event. Ada dua pengecualian yang tetap memunculkan popup: pengirim menghapus pesan terakhirnya, dan aplikasi memasang ulang pesan sensitif yang disamarkan oleh Android 15+ dengan waktu tampilan (`when`) berbeda atau kosong. Sebaliknya, pesan sensitif berikutnya di percakapan yang sama terlewat jika aplikasi tidak memperbarui waktu itu.
 - Pilihan paket dan izin mengirim isi disimpan di HP per desktop. Secara default daftar izin kosong dan isi disamarkan. HP mengabaikan notifikasi Hibiki Link, profil lain, ringkasan grup dan notifikasi berstatus rahasia. Penyaringan pola kode sensitif tidak menjamin semua rahasia terdeteksi. Toast Windows tetap tanpa isi dan hanya tercatat senyap di Action Center. Popup Hibiki Link boleh menampilkan isi yang dikirim HP karena jendelanya hanya hidup di memori aplikasi dan tidak tampil di layar kunci. Popup mengikuti pilihan **Tampilkan isi pesan** di dashboard, ditutup saat Windows terkunci atau tidur, dan tidak muncul selama layar penuh, presentasi, saat Windows terkunci, atau bila notifikasi Hibiki Link dimatikan di Pengaturan Windows. Dashboard dan popup tidak menyimpan riwayat ke disk.
 
 ### Ketika koneksi putus
 
-Android membuat epoch baru jika penghitung direset. Gunakan sequence berurutan per perangkat dan epoch. Pertahankan event_id untuk pengiriman ulang lintas sesi. Bila ada celah, buffer habis atau epoch berubah, ambil snapshot. Ganti daftar hanya setelah semua bagian tiba, lalu terapkan perubahan sesudah batas snapshot. Buang snapshot parsial dari sesi lama.
+Android membuat epoch baru jika penghitung direset. Gunakan sequence berurutan per perangkat dan epoch. Sequence tetap bertambah saat koneksi terputus. Bila ada celah, minta `session.resume` untuk mendapat snapshot. Ganti daftar hanya setelah semua bagian tiba, lalu terapkan perubahan sesudah batas snapshot. Buang snapshot parsial dari sesi lama.
 
-**Deteksi koneksi** · Mulai uji dengan ping setelah 30 detik tanpa trafik, tandai putus setelah tiga kegagalan. Coba ulang dengan jeda 1, 2, 4 hingga 30 detik disertai jitter. Perubahan jaringan atau perangkat USB memicu percobaan segera. Ukur dampak terhadap baterai.
+**Deteksi koneksi** · Mulai uji dengan ping setelah 30 detik tanpa trafik, tandai putus setelah tiga kegagalan. Coba ulang dengan jeda 1, 2, 4 hingga 30 detik disertai jitter. Jeda kembali ke awal setelah PC mengirim `notification.ack` pertama dalam sesi. Saat Android beralih ke jaringan baru, percobaan baru langsung dijalankan dengan jeda awal dan menggantikan percobaan yang masih menunggu. Ukur dampak terhadap baterai.
+
+**Kapan berhenti mencoba** · Setelah sesi pernah tersambung, Android terus mencoba walau verifikasi TLS gagal, waktu habis atau desktop menutup sesi karena gangguan. Perangkat lain di jaringan berbeda bisa memakai alamat IP yang sama dengan PC, dan pin tetap menolaknya sebelum ada data yang dikirim. Desktop menutup sesi yang gagal dengan kode 1011. Penutupan tanpa kode berarti sesi sengaja diakhiri lewat **Putuskan**, pencabutan akses atau sesi pengganti, sehingga Android berhenti. Android juga berhenti saat pengguna memilih **Putuskan**, saat menerima `error`, dan saat pesan tidak sesuai protokol. Kegagalan pada percobaan pertama langsung ditampilkan tanpa percobaan ulang.
 
 > **Uji P-01** · Kirim A, perbarui A, kirim ulang event kedua, putuskan koneksi, lalu hapus A di HP. Setelah tersambung kembali tidak ada A di Windows dan tidak muncul toast duplikat.
+
+> **Uji P-02** · Putuskan jaringan HP selama dua menit, kirim B lalu C, dan sambungkan kembali. Windows menampilkan B dan C di daftar dan satu popup untuk C. Putuskan lalu sambungkan sekali lagi tanpa notifikasi baru. Tidak ada popup yang muncul.
+
+> **Uji P-03** · Samarkan isi, lalu kirim dua pesan berteks sama di satu percakapan dan satu kode OTP dari pengirim lain. Windows memunculkan satu popup untuk setiap pesan. Putuskan lalu sambungkan jaringan HP tanpa pesan baru. Tidak ada popup yang muncul. Putuskan lagi, kirim satu pesan, lalu sambungkan. Hanya pesan itu yang memunculkan popup, dan teksnya tidak pernah sampai ke Windows.
 
 ## Kontrak kualitas video
 

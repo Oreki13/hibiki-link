@@ -1,10 +1,11 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { transportName, type Transport } from "./quality";
 
 interface View {
   serial: number;
   name: string;
-  transport: "wifi" | "usb";
+  transport: Transport;
   mirror: boolean;
   duration_ms: number;
   item: { app: string; title: string; body: string; chat: boolean; posted_at_ms: number };
@@ -20,7 +21,7 @@ function render({name, transport, mirror, item}: View) {
   // Same switch and wording as the dashboard list.
   const preview = localStorage.getItem("notifications.preview") !== "false";
   const sender = preview && item.title ? item.title : item.app;
-  el("source-name").textContent = name + " · " + (transport === "usb" ? "USB" : "Wi-Fi");
+  el("source-name").textContent = name + " · " + transportName(transport);
   el("time").textContent = Date.now() - item.posted_at_ms < 60_000 ? "Baru saja" : clock.format(item.posted_at_ms);
   el("app-icon").textContent = item.chat ? "chat" : "notifications";
   el("sender").textContent = sender;

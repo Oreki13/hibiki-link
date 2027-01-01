@@ -8,14 +8,17 @@ use std::{
     time::Duration,
 };
 use tokio::{
-    net::TcpStream,
+    io::{AsyncRead, AsyncWrite},
     sync::{Semaphore, oneshot, watch},
     time::{Instant, sleep_until, timeout},
 };
 use tokio_rustls::{TlsAcceptor, server::TlsStream};
 use tokio_tungstenite::{
     WebSocketStream, accept_async_with_config,
-    tungstenite::{Message, protocol::WebSocketConfig},
+    tungstenite::{
+        Message,
+        protocol::{CloseFrame, WebSocketConfig, frame::coding::CloseCode},
+    },
 };
 
 use crate::{
@@ -25,14 +28,21 @@ use crate::{
 
 const LIMIT: usize = 256 * 1024;
 pub const HANDSHAKE: Duration = Duration::from_secs(10);
-type Socket = WebSocketStream<TlsStream<TcpStream>>;
+type Socket = WebSocketStream<TlsStream<Io>>;
 
-/// What a listener carries. USB sockets arrive from ADB reverse on loopback.
+/// A phone connection: a TCP socket, or a tunnel through the relay.
+pub type Io = Box<dyn Stream>;
+pub trait Stream: AsyncRead + AsyncWrite + Unpin + Send {}
+impl<T: AsyncRead + AsyncWrite + Unpin + Send> Stream for T {}
+
+/// How a phone is connected. USB sockets arrive from ADB reverse on loopback.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Transport {
     Wifi,
     Usb,
+    /// From another network, through the relay. Notifications only, no pairing or mirroring.
+    Relay,
     /// The per-stream USB video socket, see `usb::video`.
     Video,
 }
@@ -72,17 +82,20 @@ pub async fn listen(
             let _permit = permit;
             let _ = match transport {
                 Transport::Video => crate::usb::video(stream, tls, hub).await,
-                _ => serve(stream, addr.ip(), tls, hub, transport).await,
+                _ => match stream.local_addr() {
+                    Ok(local) => {
+                        let stream = Box::new(stream);
+                        serve(stream, addr.ip(), local.ip(), tls, hub, transport).await
+                    }
+                    Err(e) => Err(e.into()),
+                },
             };
         });
     }
 }
 
 /// TLS with the phone's own certificate. The device id is the SHA-256 of that certificate.
-pub async fn accept(
-    stream: TcpStream,
-    tls: &TlsAcceptor,
-) -> Result<(TlsStream<TcpStream>, String)> {
+pub async fn accept<S: Stream>(stream: S, tls: &TlsAcceptor) -> Result<(TlsStream<S>, String)> {
     let tls = timeout(HANDSHAKE, tls.accept(stream)).await??;
     let peer = tls
         .get_ref()
@@ -129,14 +142,14 @@ async fn read(ws: &mut Socket) -> Result<Request> {
     }
 }
 
-async fn serve(
-    stream: TcpStream,
+pub async fn serve(
+    stream: Io,
     ip: IpAddr,
+    local_ip: IpAddr,
     tls: TlsAcceptor,
     hub: Shared,
     transport: Transport,
 ) -> Result<()> {
-    let local_ip = stream.local_addr()?.ip();
     #[cfg(test)]
     let local_ip = std::env::var("HIBIKI_TEST_ICE_IP")
         .ok()
@@ -154,7 +167,7 @@ async fn serve(
             device_id,
             token,
             name,
-        } if device_id == device => {
+        } if device_id == device && transport != Transport::Relay => {
             ensure!(
                 !name.trim().is_empty() && name.len() <= 96 && !name.chars().any(char::is_control)
             );
@@ -202,8 +215,14 @@ async fn serve(
         return send(&mut ws, json!({"v":1,"type":"error","code":"unpaired"})).await;
     }
     let result = session(&mut ws, &hub, &id, &device, transport, &mut stop, incoming).await;
-    hub.lock().unwrap().disconnect(&device, &id);
-    let _ = timeout(Duration::from_secs(2), ws.close(None)).await;
+    // Disconnect, revoke and a newer session remove this one first, and the phone then stays
+    // away. Otherwise the session failed, and the code tells the phone to reconnect.
+    let failed = hub.lock().unwrap().disconnect(&device, &id);
+    let frame = failed.then(|| CloseFrame {
+        code: CloseCode::Error,
+        reason: "".into(),
+    });
+    let _ = timeout(Duration::from_secs(2), ws.close(frame)).await;
     result
 }
 
@@ -244,11 +263,15 @@ async fn session(
     stop: &mut oneshot::Receiver<()>,
     mut incoming: tokio::sync::mpsc::Receiver<Value>,
 ) -> Result<()> {
-    send(
-        ws,
-        json!({"v":1,"type":"session.ready","session_id":id,"transport":transport,"mirror":true,"battery":true}),
-    )
-    .await?;
+    // Media does not pass through the relay.
+    let mirror = transport != Transport::Relay;
+    let mut ready = json!({"v":1,"type":"session.ready","session_id":id,"transport":transport,"mirror":mirror,"battery":true});
+    // Null makes the phone forget a relay that is no longer used. Without a saved code the field
+    // stays out, and the phone keeps what it has.
+    if let Ok(relay) = hub.lock().unwrap().relay_access(device) {
+        ready["relay"] = relay;
+    }
+    send(ws, ready).await?;
     let resume = {
         let state = hub.lock().unwrap();
         ensure!(state.sessions.get(device).is_some_and(|s| s.id == id));

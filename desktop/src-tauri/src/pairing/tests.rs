@@ -53,6 +53,18 @@ fn protected_storage_and_revocation() -> Result<()> {
     assert_eq!(stored.devices["id"], "Phone");
     h.revoke("id")?;
     assert!(Identity::load(&path)?.devices.is_empty());
+    // Away from home nothing listens on the saved address. Other changes must not erase it.
+    let home = Some(Ipv4Addr::new(192, 168, 1, 5));
+    h.persist(|store| store.address = home)?;
+    h.apply(
+        &shared,
+        Action::Relay {
+            url: "relay.contoh.com".into(),
+        },
+    )?;
+    let stored = Identity::load(&path)?;
+    assert_eq!(stored.address, home);
+    assert!(stored.relay.is_some());
     Ok(())
 }
 
@@ -137,6 +149,277 @@ fn reconnect_and_revocation_keep_the_other_phone_and_its_inbox() -> Result<()> {
     Ok(())
 }
 
+/// A TLS client with its own P-256 key, like an Android Keystore holds, and its device ID.
+fn phone_tls() -> Result<(tokio_rustls::TlsConnector, String)> {
+    use tokio_rustls::rustls;
+
+    #[derive(Debug)]
+    struct AnyServer;
+    impl rustls::client::danger::ServerCertVerifier for AnyServer {
+        fn verify_server_cert(
+            &self,
+            _: &rustls::pki_types::CertificateDer<'_>,
+            _: &[rustls::pki_types::CertificateDer<'_>],
+            _: &rustls::pki_types::ServerName<'_>,
+            _: &[u8],
+            _: rustls::pki_types::UnixTime,
+        ) -> Result<rustls::client::danger::ServerCertVerified, rustls::Error> {
+            Ok(rustls::client::danger::ServerCertVerified::assertion())
+        }
+        fn verify_tls12_signature(
+            &self,
+            _: &[u8],
+            _: &rustls::pki_types::CertificateDer<'_>,
+            _: &rustls::DigitallySignedStruct,
+        ) -> Result<rustls::client::danger::HandshakeSignatureValid, rustls::Error> {
+            Ok(rustls::client::danger::HandshakeSignatureValid::assertion())
+        }
+        fn verify_tls13_signature(
+            &self,
+            _: &[u8],
+            _: &rustls::pki_types::CertificateDer<'_>,
+            _: &rustls::DigitallySignedStruct,
+        ) -> Result<rustls::client::danger::HandshakeSignatureValid, rustls::Error> {
+            Ok(rustls::client::danger::HandshakeSignatureValid::assertion())
+        }
+        fn supported_verify_schemes(&self) -> Vec<rustls::SignatureScheme> {
+            vec![rustls::SignatureScheme::ECDSA_NISTP384_SHA384]
+        }
+    }
+
+    let key = rcgen::KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256)?;
+    let cert = rcgen::CertificateParams::new(vec!["phone".into()])?.self_signed(&key)?;
+    let device = crate::identity::fingerprint(cert.der());
+    let config = rustls::ClientConfig::builder_with_provider(crate::identity::provider())
+        .with_safe_default_protocol_versions()?
+        .dangerous()
+        .with_custom_certificate_verifier(Arc::new(AnyServer))
+        .with_client_auth_cert(
+            vec![cert.der().clone()],
+            rustls::pki_types::PrivatePkcs8KeyDer::from(key.serialize_der()).into(),
+        )?;
+    Ok((Arc::new(config).into(), device))
+}
+
+// The phone reconnects after a close with a code and stays disconnected after one without.
+#[tokio::test]
+async fn only_a_failed_session_closes_with_a_code() -> Result<()> {
+    use futures_util::{SinkExt, StreamExt};
+    use tokio_tungstenite::tungstenite::Message;
+
+    let (connector, device) = phone_tls()?;
+    let dir = tempfile::tempdir()?;
+    let shared = Hub::new(dir.path().join("test"), |_| {})?;
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
+    listener.set_nonblocking(true)?;
+    let address = listener.local_addr()?;
+    let tls = {
+        let mut hub = shared.lock().unwrap();
+        hub.persist(|identity| {
+            identity.devices.insert(device.clone(), "Phone".into());
+        })?;
+        hub.identity.server(address.ip().to_string())?.0
+    };
+    let (_stop, stopped) = oneshot::channel();
+    tokio::spawn(server::listen(
+        listener,
+        tls,
+        shared.clone(),
+        stopped,
+        Transport::Wifi,
+    ));
+
+    for deliberate in [true, false] {
+        let tcp = tokio::net::TcpStream::connect(address).await?;
+        let tls = connector.connect(address.ip().into(), tcp).await?;
+        let (mut ws, _) = tokio_tungstenite::client_async("wss://desktop/v1", tls).await?;
+        let hello = json!({"v":1,"type":"hello","device_id":device});
+        ws.send(Message::text(hello.to_string())).await?;
+        let ready: Value =
+            serde_json::from_str(ws.next().await.context("no session")??.to_text()?)?;
+        assert_eq!(ready["type"], "session.ready");
+        if deliberate {
+            let session = ready["session_id"].as_str().unwrap().into();
+            shared
+                .lock()
+                .unwrap()
+                .apply(&shared, Action::Disconnect { session })?;
+        } else {
+            ws.send(Message::text("{}")).await?;
+        }
+        let code = tokio::time::timeout(Duration::from_secs(10), async {
+            loop {
+                if let Message::Close(frame) = ws.next().await.context("no close frame")?? {
+                    return anyhow::Ok(frame.map(|frame| u16::from(frame.code)));
+                }
+            }
+        })
+        .await??;
+        assert_eq!(code, (!deliberate).then_some(1011));
+        assert!(shared.lock().unwrap().sessions.is_empty());
+    }
+    Ok(())
+}
+
+// Another network: phone and PC only reach the relay. The session inside is the usual one.
+#[tokio::test]
+async fn a_paired_phone_gets_the_same_session_through_the_relay() -> Result<()> {
+    use futures_util::{SinkExt, StreamExt};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio_tungstenite::tungstenite::Message;
+
+    // The phone's end of the tunnel, which RelayBridge.kt provides on Android
+    async fn call(access: &Value) -> Result<tokio::io::DuplexStream> {
+        let (mut ws, _) = tokio_tungstenite::connect_async(access["url"].as_str().unwrap()).await?;
+        let dial = json!({"v":1,"type":"dial","room":access["room"],"dial":access["dial"]});
+        ws.send(Message::text(dial.to_string())).await?;
+        let (near, far) = tokio::io::duplex(4096);
+        let (mut sink, mut source) = ws.split();
+        let (mut reader, mut writer) = tokio::io::split(far);
+        tokio::spawn(async move {
+            // Each direction ends by itself, so the other one still passes on its last bytes.
+            let up = async {
+                let mut bytes = vec![0; 1024];
+                while let Ok(size @ 1..) = reader.read(&mut bytes).await {
+                    let _ = sink.send(Message::binary(bytes[..size].to_vec())).await;
+                }
+                let _ = sink.close().await;
+            };
+            let down = async {
+                while let Some(Ok(Message::Binary(bytes))) = source.next().await {
+                    assert!(!bytes.windows(7).any(|w| w == b"session"));
+                    if writer.write_all(&bytes).await.is_err() {
+                        break;
+                    }
+                }
+                let _ = writer.shutdown().await;
+            };
+            tokio::join!(up, down);
+        });
+        Ok(near)
+    }
+
+    let listener = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await?;
+    let url = format!("ws://{}", listener.local_addr()?);
+    tokio::spawn(hibiki_relay::serve(listener));
+
+    let (connector, device) = phone_tls()?;
+    let dir = tempfile::tempdir()?;
+    let shared = Hub::new(dir.path().join("test"), |_| {})?;
+    let access = {
+        let mut hub = shared.lock().unwrap();
+        hub.persist(|identity| {
+            identity.devices.insert(device.clone(), "Phone".into());
+        })?;
+        assert!(hub.relay_access(&device)?.is_null());
+        hub.apply(&shared, Action::Relay { url: url.clone() })?;
+        hub.relay_access(&device)?
+    };
+    assert_eq!(access["url"], url);
+    // Saved with the identity, and not renewed by saving the same address again
+    let stored = Hub::new(dir.path().join("test"), |_| {})?;
+    assert_eq!(stored.lock().unwrap().relay_access(&device)?, access);
+    shared
+        .lock()
+        .unwrap()
+        .apply(&shared, Action::Relay { url })?;
+    assert_eq!(shared.lock().unwrap().relay_access(&device)?, access);
+    tokio::spawn(crate::relay::run(shared.clone()));
+
+    let connect = async |access: &Value, hello: &Value| -> Result<_> {
+        let tunnel = call(access).await?;
+        let tls = connector
+            .connect(Ipv4Addr::LOCALHOST.into(), tunnel)
+            .await?;
+        let (mut ws, _) = tokio_tungstenite::client_async("wss://desktop/v1", tls).await?;
+        ws.send(Message::text(hello.to_string())).await?;
+        Ok(ws)
+    };
+    // The PC opens its room, and updates the list of phones, in the background.
+    let eventually = async |access: &Value, hello: &Value, works: bool| -> Result<_> {
+        for _ in 0..250 {
+            let result = connect(access, hello).await;
+            if result.is_ok() == works {
+                return Ok(result.ok());
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        anyhow::bail!(
+            "expected the relay to {} the phone",
+            if works { "accept" } else { "refuse" }
+        )
+    };
+    let hello = json!({"v":1,"type":"hello","device_id":device});
+    let mut ws = eventually(&access, &hello, true).await?.unwrap();
+    let ready: Value = serde_json::from_str(ws.next().await.context("no session")??.to_text()?)?;
+    assert_eq!(ready["type"], "session.ready");
+    assert_eq!(ready["transport"], "relay");
+    assert_eq!(ready["mirror"], false);
+    assert_eq!(ready["relay"], access);
+
+    // Pairing needs the local network or the cable, even with a valid invitation.
+    let token = {
+        let mut hub = shared.lock().unwrap();
+        hub.issue(Ipv4Addr::LOCALHOST, &"0".repeat(64))?;
+        hub.invite.as_ref().unwrap().token.clone()
+    };
+    let start = json!({"v":1,"type":"pair.start","device_id":device,"token":token,"name":"HP"});
+    let mut stranger = connect(&access, &start).await?;
+    assert!(!matches!(stranger.next().await, Some(Ok(Message::Text(_)))));
+    assert!(shared.lock().unwrap().invite.is_some());
+
+    // Revoking ends the session on purpose, which a phone must learn even while it is sending:
+    // without the close frame it would keep trying. It also closes the room to this phone.
+    let (mut sink, mut source) = ws.split();
+    tokio::spawn(
+        async move { while sink.send(Message::Ping(vec![0; 64].into())).await.is_ok() {} },
+    );
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    shared.lock().unwrap().revoke(&device)?;
+    let frame = tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            if let Message::Close(frame) = source.next().await.context("no close frame")?? {
+                return anyhow::Ok(frame);
+            }
+        }
+    })
+    .await??;
+    assert!(frame.is_none());
+    eventually(&access, &hello, false).await?;
+    // A session that was still starting gets no new code.
+    assert!(shared.lock().unwrap().relay_access(&device).is_err());
+    let relay = shared.lock().unwrap().identity.relay.clone();
+    assert!(relay.unwrap().dials.is_empty());
+
+    // Paired again, the phone gets a new code. Turning the relay off fails the session, so the
+    // phone reconnects another way.
+    let renewed = {
+        let mut hub = shared.lock().unwrap();
+        hub.persist(|identity| {
+            identity.devices.insert(device.clone(), "Phone".into());
+        })?;
+        hub.relay_access(&device)?
+    };
+    assert_eq!(renewed["room"], access["room"]);
+    assert_ne!(renewed["dial"], access["dial"]);
+    let mut ws = eventually(&renewed, &hello, true).await?.unwrap();
+    assert!(ws.next().await.context("no session")??.is_text());
+    let off = Action::Relay { url: String::new() };
+    shared.lock().unwrap().apply(&shared, off)?;
+    let code = tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            if let Message::Close(frame) = ws.next().await.context("no close frame")?? {
+                return anyhow::Ok(frame.map(|frame| u16::from(frame.code)));
+            }
+        }
+    })
+    .await??;
+    assert_eq!(code, Some(1011));
+    assert!(shared.lock().unwrap().relay_access(&device)?.is_null());
+    eventually(&renewed, &hello, false).await?;
+    Ok(())
+}
+
 // Test fixture only. The emulator maps 10.0.2.2 to the host's loopback.
 #[tokio::test]
 #[ignore = "run with mobile/integration_test/wifi_test.dart on a disposable emulator"]
@@ -147,7 +430,8 @@ async fn emulator_pairing() -> Result<()> {
     let (tls, pin) = shared.lock().unwrap().identity.server(ip.to_string())?;
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, PORT))?;
     listener.set_nonblocking(true)?;
-    let (_stop, rx) = oneshot::channel();
+    let (stop, rx) = oneshot::channel();
+    let mut wifi = Some(stop);
     tokio::spawn(server::listen(
         listener,
         tls,
@@ -168,11 +452,34 @@ async fn emulator_pairing() -> Result<()> {
     if check_usb {
         crate::usb::start(&shared);
     }
+    // After pairing the PC closes its Wi-Fi port, as if the phone had left that network.
+    let check_relay = std::env::var_os("HIBIKI_TEST_RELAY").is_some();
+    if check_relay {
+        let relay = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 8787)).await?;
+        tokio::spawn(hibiki_relay::serve(relay));
+        let url = "ws://10.0.2.2:8787".into();
+        shared
+            .lock()
+            .unwrap()
+            .apply(&shared, Action::Relay { url })?;
+        tokio::spawn(crate::relay::run(shared.clone()));
+    }
+    let mut local_since = None;
     let mut viewer = None;
     let checkpoint = "target/notification-checkpoint.txt";
     let mut stage = 0;
+    // Alerts for the notification posted during the outage, and for chat messages
+    let missed = Arc::new(Mutex::new(0));
+    let chats = Arc::new(Mutex::new(0));
     if check_notifications {
         fs::write(checkpoint, "start")?;
+        let (missed, chats) = (missed.clone(), chats.clone());
+        shared.lock().unwrap().notify_toast = Some(Arc::new(move |_, action| {
+            if let crate::toast::Toast::Show { key, chat, .. } = action {
+                *missed.lock().unwrap() += i32::from(key.contains("|missed|"));
+                *chats.lock().unwrap() += i32::from(chat);
+            }
+        }));
     }
     {
         let mut h = shared.lock().unwrap();
@@ -195,11 +502,13 @@ async fn emulator_pairing() -> Result<()> {
         fs::write(
             fixture,
             json!({"TEST_QR":STANDARD.encode(bytes),"NOTIFY_TEST":check_notifications,
-                "MIRROR_TEST":check_mirror,"CONTROL_TEST":check_control,"AUDIO_TEST":check_audio,"ADB_TEST":check_adb})
+                "MIRROR_TEST":check_mirror,"CONTROL_TEST":check_control,"AUDIO_TEST":check_audio,"ADB_TEST":check_adb,
+                "RELAY_TEST":check_relay})
             .to_string(),
         )?;
     }
-    let start = Instant::now();
+    // The QR code's limit covers installing the app. The checks get the same time again.
+    let mut start = Instant::now();
     let mut sessions = std::collections::HashSet::new();
     let mut battery_received = false;
     loop {
@@ -219,6 +528,19 @@ async fn emulator_pairing() -> Result<()> {
                 "session did not use USB: {}",
                 h.usb.status
             );
+            if check_relay && s.transport == server::Transport::Wifi {
+                ensure!(wifi.is_some(), "session did not use the relay");
+                let since: &mut Instant = local_since.get_or_insert_with(Instant::now);
+                if since.elapsed() > Duration::from_secs(2) {
+                    wifi = None;
+                    let s = h.sessions.values_mut().next().unwrap();
+                    s._stop = oneshot::channel().0;
+                }
+                continue;
+            }
+            if sessions.is_empty() {
+                start = Instant::now();
+            }
             sessions.insert(s.id.clone());
             battery_received |= s
                 .battery
@@ -236,14 +558,32 @@ async fn emulator_pairing() -> Result<()> {
             let view = Inbox::combined(h.inboxes.values());
             let items = view["items"].as_array().unwrap();
             let body = items.first().and_then(|item| item["body"].as_str());
+            let chats = *chats.lock().unwrap();
             let done = match stage {
                 0 => view["ready"] == true && view["enabled"] == true && view["access"] == true,
                 1 => items.len() == 1 && body == Some("HibikiFirst"),
                 2 => items.len() == 1 && body == Some("HibikiEdited"),
                 3 => items.len() == 1 && body == Some("Isi disembunyikan"),
-                4 => view["ready"] == true && view["access"] == false && items.is_empty(),
+                4 => items.len() == 2 && body == Some("HibikiMissed"),
+                // The phone stops sharing content after the first outage. The PC then learns
+                // about a new message only from its time.
+                5 => {
+                    !items.is_empty()
+                        && items.iter().all(|item| item["body"] == "Isi disembunyikan")
+                }
+                6 => chats == 1,
+                7 => chats == 2,
+                8 => chats == 3,
+                // A second outage without new notifications
+                9 => sessions.len() >= 3 && view["ready"] == true && chats == 3,
+                10 => sessions.len() >= 4 && chats == 4,
+                11 => view["ready"] == true && view["access"] == false && items.is_empty(),
                 _ => false,
             };
+            ensure!(
+                !view.to_string().contains("HibikiChat"),
+                "hidden text left the phone"
+            );
             if done {
                 stage += 1;
                 fs::write(checkpoint, stage.to_string())?;
@@ -261,7 +601,9 @@ async fn emulator_pairing() -> Result<()> {
     fs::remove_file(fixture)?;
     if check_notifications {
         fs::remove_file(checkpoint)?;
-        assert_eq!(stage, 5);
+        assert_eq!(stage, 12);
+        assert_eq!(*missed.lock().unwrap(), 1);
+        assert_eq!(*chats.lock().unwrap(), 4);
     }
     if check_mirror {
         viewer.context("no video capabilities")?.await??;

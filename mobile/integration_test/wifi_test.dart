@@ -55,6 +55,14 @@ void main() {
     await wifi.invokeMethod('approve', state.request);
     await waitFor('connected');
     final desktop = state.devices.single;
+    const relay = bool.fromEnvironment('RELAY_TEST');
+    if (relay) {
+      // The desktop closes its Wi-Fi port, as if the phone had left that network.
+      for (var i = 0; i < 300 && !state.relay; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(state.relay, isTrue);
+    }
     const mirror = bool.fromEnvironment('MIRROR_TEST');
     const adb = bool.fromEnvironment('ADB_TEST');
     const audio = bool.fromEnvironment('AUDIO_TEST');
@@ -202,12 +210,26 @@ void main() {
       }
       expect(state.access, isTrue);
       expect(state.listening, isTrue);
-      await wifi.invokeMethod('configure', {
+      Future<void> share(bool content) => wifi.invokeMethod('configure', {
         'desktop': desktop.id,
-        'packages': ['com.android.shell'],
-        'content': true,
+        'packages': [
+          'com.android.shell',
+          if (!content) 'com.google.android.apps.messaging',
+        ],
+        'content': content,
       });
-      for (var i = 0; i < 400 && state.access; i++) {
+      await share(true);
+      // The phone loses its network three times before the access is revoked. Once the PC has
+      // seen the result of the first time, hide the content and add a chat app.
+      for (var i = 0; i < 600 && state.connected; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      for (var i = 0; i < 300 && !state.connected; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      await tester.pump(const Duration(seconds: 2));
+      await share(false);
+      for (var i = 0; i < 900 && state.access; i++) {
         await tester.pump(const Duration(milliseconds: 100));
       }
       expect(state.access, isFalse);
@@ -230,6 +252,10 @@ void main() {
     for (var i = 0; i < 100 && state.error == null; i++) {
       await tester.pump(const Duration(milliseconds: 100));
     }
-    expect(state.error, contains('sudah digunakan'));
+    // Pairing never goes through the relay.
+    expect(
+      state.error,
+      contains(relay ? 'Desktop tidak terjangkau' : 'sudah digunakan'),
+    );
   });
 }

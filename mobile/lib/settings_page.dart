@@ -62,7 +62,7 @@ class SettingsPage extends StatelessWidget {
             title: const Text('Layanan latar belakang'),
             subtitle: Text(
               state.connected
-                  ? 'Aktif · ${state.usb ? 'Kabel USB' : 'Wi-Fi lokal'}'
+                  ? 'Aktif · ${state.route}'
                   : 'Aktif setelah HP terhubung ke desktop',
             ),
           ),
@@ -178,7 +178,7 @@ class SettingsPage extends StatelessWidget {
           label: const Text('Tambah desktop'),
         ),
         Text(
-          'Gunakan Wi-Fi yang sama dengan PC. Jika alamat IP berubah, pindai QR baru untuk memperbaruinya. Dengan kabel USB dan USB debugging aktif, Hubungkan memakai kabel lebih dulu.',
+          'Gunakan Wi-Fi yang sama dengan PC. Jika alamat IP berubah, pindai QR baru untuk memperbaruinya. Dengan kabel USB dan USB debugging aktif, Hubungkan memakai kabel lebih dulu. Jika relay aktif di PC, HP memakainya saat PC tidak terjangkau.',
           style: text.bodySmall,
         ),
         if (state.appVersion case final version?)

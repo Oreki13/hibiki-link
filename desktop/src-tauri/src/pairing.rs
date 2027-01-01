@@ -17,6 +17,7 @@ use tokio::{
 use crate::{
     identity::Identity,
     inbox::Inbox,
+    relay::Relay,
     server::{self, Transport},
     toast::Notify,
 };
@@ -98,6 +99,9 @@ pub struct Hub {
     pub inboxes: BTreeMap<String, Inbox>,
     pub message: String,
     pub usb: crate::usb::Usb,
+    /// The saved relay, for the task that keeps the connection to it.
+    pub relay: watch::Sender<Option<Relay>>,
+    pub relay_status: String,
     pub notify_toast: Option<Notify>,
     notify: Box<dyn Fn(usize) + Send + Sync>,
 }
@@ -106,16 +110,30 @@ pub struct Hub {
 #[serde(tag = "action", rename_all = "snake_case")]
 pub enum Action {
     Status,
-    Invite { ip: Option<Ipv4Addr> },
+    Invite {
+        ip: Option<Ipv4Addr>,
+    },
     Cancel,
-    Decide { id: String, approve: bool },
-    Disconnect { session: String },
-    Revoke { device: String },
+    Decide {
+        id: String,
+        approve: bool,
+    },
+    Disconnect {
+        session: String,
+    },
+    Revoke {
+        device: String,
+    },
+    /// An empty address turns the relay off.
+    Relay {
+        url: String,
+    },
 }
 
 impl Hub {
     pub fn new(path: PathBuf, notify: impl Fn(usize) + Send + Sync + 'static) -> Result<Shared> {
         let identity = Identity::load(&path)?;
+        let relay = identity.relay.clone();
         Ok(Arc::new(Mutex::new(Self {
             path,
             identity,
@@ -127,6 +145,8 @@ impl Hub {
             inboxes: BTreeMap::new(),
             message: String::new(),
             usb: Default::default(),
+            relay: watch::Sender::new(relay),
+            relay_status: String::new(),
             notify_toast: None,
         })))
     }
@@ -188,14 +208,17 @@ impl Hub {
         true
     }
 
-    pub fn disconnect(&mut self, device: &str, id: &str) {
-        if self.sessions.get(device).is_some_and(|s| s.id == id) {
+    /// Whether this session was still the phone's current one.
+    pub fn disconnect(&mut self, device: &str, id: &str) -> bool {
+        let current = self.sessions.get(device).is_some_and(|s| s.id == id);
+        if current {
             self.sessions.remove(device);
             if let Some(inbox) = self.inboxes.get_mut(device) {
                 inbox.offline();
             }
             self.changed();
         }
+        current
     }
 
     pub fn session(&self, id: &str) -> Option<&Session> {
@@ -293,17 +316,28 @@ impl Hub {
     fn persist(&mut self, edit: impl FnOnce(&mut Identity)) -> Result<()> {
         let mut updated = Identity::load(&self.path)?;
         edit(&mut updated);
-        updated.address = self.listener.as_ref().map(|s| s.ip);
+        // Without a listener, for example away from home, the saved address stays for later.
+        if let Some(listener) = &self.listener {
+            updated.address = Some(listener.ip);
+        }
         updated
             .save(&self.path)
             .context("Gagal menyimpan perangkat tepercaya.")?;
         self.identity = updated;
+        self.relay.send_if_modified(|relay| {
+            let changed = *relay != self.identity.relay;
+            relay.clone_from(&self.identity.relay);
+            changed
+        });
         Ok(())
     }
 
     pub fn revoke(&mut self, device: &str) -> Result<()> {
         self.persist(|identity| {
             identity.devices.remove(device);
+            if let Some(relay) = &mut identity.relay {
+                relay.dials.remove(device);
+            }
         })?;
         self.sessions.remove(device);
         if let Some(mut inbox) = self.inboxes.remove(device) {
@@ -312,6 +346,38 @@ impl Hub {
         self.message = "Akses perangkat dicabut.".into();
         self.stop_if_idle();
         self.changed();
+        Ok(())
+    }
+
+    /// What the phone needs to reach this PC from another network, or null without a relay.
+    pub fn relay_access(&mut self, device: &str) -> Result<Value> {
+        // The phone may have been revoked since its session was accepted.
+        ensure!(self.identity.devices.contains_key(device));
+        let missing = |relay: &Relay| !relay.dials.contains_key(device);
+        if self.identity.relay.as_ref().is_some_and(missing) {
+            self.persist(|identity| {
+                if let Some(relay) = &mut identity.relay {
+                    relay.add(device);
+                }
+            })?;
+        }
+        let relay = self.identity.relay.as_ref();
+        Ok(relay.and_then(|relay| relay.access(device)).into())
+    }
+
+    fn set_relay(&mut self, url: &str) -> Result<()> {
+        let relay = (!url.trim().is_empty())
+            .then(|| Relay::new(url))
+            .transpose()?;
+        let address = |relay: &Option<Relay>| relay.as_ref().map(|r| r.url.clone());
+        if address(&relay) == address(&self.identity.relay) {
+            return Ok(());
+        }
+        self.persist(|identity| identity.relay = relay)?;
+        // Dropping the handle fails the session, so the phone reconnects and learns the change.
+        for session in self.sessions.values_mut() {
+            session._stop = oneshot::channel().0;
+        }
         Ok(())
     }
 
@@ -360,6 +426,7 @@ impl Hub {
                 self.disconnect(&device, &session);
             }
             Action::Revoke { device } => self.revoke(&device)?,
+            Action::Relay { url } => self.set_relay(&url)?,
         }
         let remaining = self
             .deadline()
@@ -373,7 +440,8 @@ impl Hub {
             "qr":self.invite.as_ref().map(|i|&i.qr),"remaining":remaining,
             "pending":self.pending,"waiting":self.pending.as_ref().is_some_and(|p|*p.decision.borrow()),
             "sessions":self.sessions.values().collect::<Vec<_>>(),"devices":self.identity.devices,"message":self.message,
-            "usb":self.usb.status}),
+            "usb":self.usb.status,
+            "relay":{"url":self.identity.relay.as_ref().map(|r|&r.url),"status":self.relay_status}}),
         )
     }
 }

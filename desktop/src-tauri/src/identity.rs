@@ -32,6 +32,8 @@ use windows_sys::Win32::{
     },
 };
 
+use crate::relay::Relay;
+
 pub fn fingerprint(bytes: &[u8]) -> String {
     hex::encode(Sha256::digest(bytes))
 }
@@ -41,6 +43,9 @@ pub struct Identity {
     key: Vec<u8>,
     pub devices: BTreeMap<String, String>,
     pub address: Option<std::net::Ipv4Addr>,
+    // Missing in files from before the relay.
+    #[serde(default)]
+    pub relay: Option<Relay>,
 }
 
 impl Identity {
@@ -52,6 +57,7 @@ impl Identity {
             key: KeyPair::generate()?.serialize_der(),
             devices: BTreeMap::new(),
             address: None,
+            relay: None,
         };
         identity.save(path)?;
         Ok(identity)
@@ -126,7 +132,7 @@ fn dpapi(mut data: Vec<u8>, protect: bool) -> Result<Vec<u8>> {
     deprecated,
     reason = "rustls 0.23 marks the non-PQ ring provider deprecated"
 )]
-fn provider() -> Arc<rustls::crypto::CryptoProvider> {
+pub fn provider() -> Arc<rustls::crypto::CryptoProvider> {
     Arc::new(ring::default_provider())
 }
 

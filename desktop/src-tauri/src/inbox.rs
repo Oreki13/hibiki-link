@@ -36,6 +36,15 @@ impl Item {
 }
 
 #[derive(Deserialize)]
+struct Row {
+    // The newest alert the PC could not receive. The phone marks at most one row.
+    #[serde(default)]
+    missed: bool,
+    #[serde(flatten)]
+    item: Item,
+}
+
+#[derive(Deserialize)]
 pub struct Frame {
     v: u8,
     session_id: String,
@@ -55,7 +64,7 @@ enum Event {
         parts: usize,
         access: bool,
         enabled: bool,
-        items: Vec<Item>,
+        items: Vec<Row>,
     },
     #[serde(rename = "notification.upsert")]
     Upsert {
@@ -80,6 +89,7 @@ struct Batch {
     next: usize,
     parts: usize,
     rows: BTreeMap<String, Item>,
+    missed: Option<String>,
 }
 
 #[derive(Default)]
@@ -176,8 +186,11 @@ impl Inbox {
                     && batch.sequence == sequence
                     && batch.rows.len() + items.len() <= 512
             );
-            for item in items {
+            for Row { missed, item } in items {
                 item.validate()?;
+                if missed {
+                    batch.missed = Some(item.notification_key.clone());
+                }
                 ensure!(
                     batch
                         .rows
@@ -189,7 +202,9 @@ impl Inbox {
             if batch.next < parts {
                 return Ok(None);
             }
-            let next = self.batch.take().unwrap().rows;
+            let Batch {
+                rows: next, missed, ..
+            } = self.batch.take().unwrap();
             ensure!(next.is_empty() || (access && enabled));
             for key in self.rows.keys().filter(|key| !next.contains_key(*key)) {
                 self.emit(Toast::Remove(key.clone()));
@@ -202,7 +217,16 @@ impl Inbox {
             self.sequence = sequence;
             self.access = access;
             self.enabled = enabled;
-            self.ready = true;
+            // Later in a session the PC has already alerted for what it received.
+            let first = !std::mem::replace(&mut self.ready, true);
+            if let Some(key) = missed.filter(|_| first) {
+                let chat = self.rows[&key].chat;
+                self.emit(Toast::Show {
+                    key,
+                    update: false,
+                    chat,
+                });
+            }
             self.emit(Toast::Refresh);
         } else {
             if self.batch.is_some()
