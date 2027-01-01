@@ -10,6 +10,7 @@ Kontrak Hibiki Link versi 1 untuk Android dan Windows. Nama pesan, satuan, atura
 |---|---|
 | Wi-Fi | Windows mengiklankan `_hibiki-link._tcp.local.` dengan port kontrol dan versi. Android mencari tipe layanan yang sama. Jangan cantumkan token atau informasi pengguna. QR atau IP manual tetap tersedia. |
 | USB | Android menghubungi `127.0.0.1:27183` untuk kontrol dan `127.0.0.1:27184` untuk video. Windows memasang ADB reverse pada perangkat USB terpilih. |
+| Relay | Opsional. Kedua pihak menghubungi server relay milik pengguna lewat WSS. Sesi kontrol yang sama berjalan di dalamnya. Lihat [Jalur relay](#jalur-relay). |
 | Kontrol | WSS, satu objek JSON UTF-8 per pesan. Batas awal 256 KiB per pesan. Tolak format tidak valid, versi mayor berbeda dan payload berlebih. |
 | Video | Wi-Fi menggunakan WebRTC. USB menggunakan TCP dengan TLS dan identitas peer yang sama dengan kanal kontrol. |
 
@@ -41,6 +42,35 @@ Profil awal memakai satu alamat IPv4 privat pilihan pengguna dan WSS pada port 8
 Jika desktop menyertakan `battery: true` pada `session.ready`, Android mengirim `session.battery` saat tersambung dan ketika pembacaan berubah. Pesan membawa persen `level` berupa bilangan bulat 0–100 dan `charging` berupa boolean pada sesi yang sama. Desktop menyimpan nilai di sesi aktif saja. HP versi lama tetap bisa tersambung.
 
 Desktop menerima satu sesi aktif per identitas HP. HP lain dapat memasangkan dan menyambung sementara sesi yang sudah ada tetap aktif. Sambungan ulang dengan identitas yang sama mengganti sesi lama HP itu saja. Desktop merutekan notifikasi, baterai, mirror, serta socket video USB menggunakan identitas HP dan ID sesi yang sesuai.
+
+### Jalur relay
+
+Jalur ini dipakai saat HP dan PC tidak berada di jaringan yang sama. PC dan HP sama-sama membuka koneksi keluar ke [relay](../relay/README.md), lalu relay meneruskan byte di antara keduanya. TLS dua arah dan WSS yang sama dengan Wi-Fi berjalan utuh di dalamnya. Relay hanya melihat byte terenkripsi, alamat IP, waktu dan ukuran data.
+
+Pengguna mengisi alamat relay di PC. PC membuat dua jenis kode acak 256 bit, ditulis sebagai 64 karakter heksadesimal dan disimpan dengan DPAPI.
+
+| Kode | Pemegang | Kegunaan |
+|---|---|---|
+| `secret` | PC, dikirim ke relay | Membuka ruang PC. |
+| `room` | PC dan HP | SHA-256 dari byte `secret`. Alamat ruang. |
+| `dial` | PC dan satu HP | Izin memanggil ruang. Relay menerima SHA-256-nya dari PC. Dibuat saat HP pertama kali tersambung dengan relay aktif dan dihapus saat akses HP dicabut. |
+
+**Membagikan kode** · `session.ready` memuat `relay` berisi `url`, `room` dan `dial`. Pesan ini hanya dikirim ke HP tepercaya di dalam sesi terenkripsi, lewat jalur apa pun, sehingga HP yang sudah dipasangkan tidak perlu memindai QR lagi. `relay: null` berarti relay dimatikan dan HP menghapus kode lama. Tanpa kolom itu HP mempertahankan kode yang ada. Alamat baru selalu memakai kode baru. Jika pengaturan berubah, PC menutup sesi dengan kode 1011 agar HP menyambung lagi dan menerima perubahan.
+
+| Pesan ke relay, teks pertama di setiap WebSocket | Hasil |
+|---|---|
+| PC: `{"v":1,"type":"listen","secret":…,"dials":[…]}` | Relay membalas `listening` dan menahan ruang selama koneksi hidup. Koneksi baru dengan `secret` yang sama mengganti yang lama. PC mengirim pesan yang sama lagi saat daftar HP berubah, dan ping setiap 30 detik. |
+| HP: `{"v":1,"type":"dial","room":…,"dial":…}` | Jika kode cocok, relay mengirim `{"v":1,"type":"dial","ticket":…}` ke PC. HP boleh langsung mengirim byte TLS. |
+| PC: `{"v":1,"type":"accept","ticket":…}` pada koneksi baru | Relay menyambungkan kedua koneksi. Setelah itu hanya frame biner yang diteruskan, maksimal 64 KiB. Tiket berlaku sekali selama 7 detik. |
+
+Relay menutup koneksi dengan 4403 jika kode HP tidak terdaftar, 4404 jika PC tidak ada, 4408 jika PC tidak menjawab, 4409 jika ruang diambil alih koneksi baru dari PC yang sama, dan 4429 jika batas tercapai.
+
+- `session.ready` memuat `transport: "relay"` dan `mirror: false`. Mirror, audio dan kendali tidak tersedia di jalur ini. `pair.start` ditolak, sehingga pairing tetap memerlukan jaringan lokal atau kabel.
+- Android mencoba USB, Wi-Fi, lalu relay. Sebuah percobaan yang gagal atau belum selesai dalam lima detik dilanjutkan ke jalur berikutnya. Percobaan ulang selalu mulai lagi dari USB. Sesi relay juga disambungkan ulang dari awal saat Android beralih ke jaringan baru, karena PC mungkin sudah terjangkau langsung.
+- Android menyambungkan TLS melalui port loopback sementara, sehingga sertifikat desktop memakai alamat 127.0.0.1 seperti pada USB. Pin dan sertifikat klien diperiksa seperti biasa.
+- Alamat relay memakai `wss://` dengan sertifikat publik. Build debug juga menerima `ws://` untuk uji emulator.
+
+> **Uji R-01** · Pasangkan HP lewat Wi-Fi dengan relay aktif, lalu pindahkan HP ke data seluler. HP tersambung lagi dengan label internet dan notifikasi baru memunculkan popup di PC. Kembalikan HP ke Wi-Fi yang sama. Sesi berpindah ke Wi-Fi tanpa popup berulang.
 
 ## Pengiriman dan sinkronisasi notifikasi
 

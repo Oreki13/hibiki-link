@@ -69,7 +69,11 @@ class StatusPage extends StatelessWidget {
                       spacing: 8,
                       children: [
                         Icon(
-                          state.usb ? Icons.usb : Icons.wifi,
+                          state.usb
+                              ? Icons.usb
+                              : state.relay
+                              ? Icons.public
+                              : Icons.wifi,
                           size: 20,
                           color: colors.primary,
                         ),
@@ -77,6 +81,8 @@ class StatusPage extends StatelessWidget {
                           child: Text(
                             state.usb
                                 ? 'Kabel USB · ADB reverse'
+                                : state.relay
+                                ? 'Internet lewat relay'
                                 : 'Wi-Fi · ${desktop.ip}',
                             style: mono,
                           ),

@@ -10,6 +10,7 @@ Hibiki Link menghubungkan HP Android dengan PC Windows lewat Wi-Fi lokal atau ka
 - **Berbagi layar** — Buka jendela terpisah untuk setiap HP dan atur kualitas video. Pada Android 11+, ADB yang sudah diotorisasi dapat meneruskan layar dan audio langsung melalui USB atau Wireless Debugging. Jika ADB tidak tersedia, Hibiki Link meminta izin berbagi layar Android. Audio pada jalur ini tersedia mulai Android 10 untuk aplikasi yang mengizinkannya.
 - **Kendali jarak jauh** — Gunakan mouse untuk mengetuk, menggeser, dan menggulir setelah memberi izin di HP. Input teks dari keyboard PC tersedia pada Android 13+.
 - **Koneksi lokal** — Pasangkan perangkat dengan kode QR. Untuk koneksi USB, gunakan kabel data dan aktifkan USB debugging.
+- **Beda jaringan** — Terima notifikasi saat HP memakai data seluler atau Wi-Fi lain, lewat relay yang kamu jalankan sendiri. Tanpa akun, dan relay tidak bisa membaca isinya. Mirror belum tersedia di jalur ini.
 
 ## Struktur monorepo
 
@@ -17,6 +18,7 @@ Hibiki Link menghubungkan HP Android dengan PC Windows lewat Wi-Fi lokal atau ka
 | --- | --- |
 | [desktop/](desktop/README.md) | Aplikasi Windows dengan Tauri 2, Rust, dan TypeScript |
 | [mobile/](mobile/README.md) | Aplikasi Android dengan Flutter, Dart, dan Kotlin |
+| [relay/](relay/README.md) | Server relay opsional dengan Rust |
 | [docs/](docs/README.md) | Arsitektur, rancangan antarmuka, dan protokol bersama |
 
 ## Menjalankan dari kode sumber
@@ -63,6 +65,7 @@ Jalankan pemeriksaan berikut dari direktori masing-masing aplikasi.
 | --- | --- |
 | `desktop/` | `npm run build` dan `cargo test --locked --manifest-path src-tauri/Cargo.toml` |
 | `mobile/` | `flutter analyze` dan `flutter test` |
+| `relay/` | `cargo test --locked` |
 
 [GitHub Actions](.github/workflows/ci.yml) menjalankan pemeriksaan yang sama dan build APK debug pada setiap pull request. Uji dengan HP, emulator, atau popup Windows tetap dijalankan manual.
 

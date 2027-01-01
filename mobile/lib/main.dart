@@ -99,10 +99,7 @@ class _HomeState extends State<_Home> with WidgetsBindingObserver {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text('Hibiki Link', style: text.titleLarge),
-                  Text(
-                    state.usb ? 'Kabel USB' : 'Wi-Fi lokal',
-                    style: text.bodySmall,
-                  ),
+                  Text(state.route, style: text.bodySmall),
                 ],
               ),
             ),

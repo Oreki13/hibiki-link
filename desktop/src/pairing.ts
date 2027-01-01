@@ -2,7 +2,7 @@ import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 
 import { renderMirror } from "./mirror";
-import { transportLabel, type Phone } from "./quality";
+import { transportLabel, transportName, type Phone } from "./quality";
 
 interface Snapshot {
   ips: string[];
@@ -16,6 +16,7 @@ interface Snapshot {
   devices: Record<string, string>;
   message: string;
   usb: string;
+  relay: { url: string | null; status: string };
 }
 
 const el = (id: string) => document.getElementById(id)!;
@@ -25,10 +26,13 @@ const refresh = el("refresh-qr") as HTMLButtonElement;
 const dialog = el("revoke-dialog") as HTMLDialogElement;
 const template = el("device-template") as HTMLTemplateElement;
 const connectedTemplate = el("connected-device-template") as HTMLTemplateElement;
+const relay = el("relay") as HTMLFormElement;
+const relayUrl = el("relay-url") as HTMLInputElement;
 const mirrorDevice = el("mirror-device") as HTMLSelectElement;
 export const connectedPhones = new Map<string, { phone: Phone; name: string }>();
 let mirrorTarget: string | undefined;
 let mirrorConfig = "";
+let relayEdited = false;
 let timer: number | undefined;
 let queue = Promise.resolve();
 
@@ -37,7 +41,8 @@ function command(action: string, args = {}) {
     const state = await invoke<Snapshot>("pairing", {request: {action, ...args}});
     render(state);
   }).catch((error) => {
-    const status = el(action === "disconnect" ? "device-status" : "pair-status");
+    if (action === "relay") relayEdited = true;
+    const status = el(action === "disconnect" ? "device-status" : action === "relay" ? "relay-status" : "pair-status");
     status.hidden = false;
     status.textContent = String(error);
   });
@@ -93,7 +98,7 @@ function connectionRow(phone: Phone, name: string) {
   const title = document.createElement("span");
   const badge = document.createElement("span");
   title.textContent = name;
-  badge.textContent = phone.transport === "usb" ? "USB" : "Wi-Fi";
+  badge.textContent = transportName(phone.transport);
   badge.className = phone.transport === "usb" ? "badge cable" : "badge";
   row.append(title, badge);
   return row;
@@ -102,6 +107,7 @@ function connectionRow(phone: Phone, name: string) {
 function connectedCard(phone: Phone, name: string) {
   const card = connectedTemplate.content.firstElementChild!.cloneNode(true) as HTMLElement;
   const cable = phone.transport === "usb";
+  const local = phone.transport === "wifi";
   const battery = phone.battery;
   card.querySelector("h3")!.textContent = name;
   card.querySelector<HTMLElement>("[data-device-notifications]")!.dataset.deviceNotifications = phone.device;
@@ -115,9 +121,9 @@ function connectedCard(phone: Phone, name: string) {
   batteryIcon.textContent = !battery ? "battery_unknown" : battery.charging ? "battery_charging_full"
     : battery.level === 100 ? "battery_full" : "battery_" + Math.floor(battery.level / 15) + "_bar";
   batteryIcon.classList.toggle("charging", battery?.charging === true);
-  card.querySelector("[data-transport]")!.textContent = cable ? "ADB reverse" : "Wi-Fi lokal";
-  card.querySelector("[data-address-label]")!.textContent = cable ? "Alamat sesi" : "Alamat lokal";
-  card.querySelector("[data-address]")!.textContent = cable ? "Loopback USB" : phone.ip;
+  card.querySelector("[data-transport]")!.textContent = cable ? "ADB reverse" : transportLabel(phone);
+  card.querySelector("[data-address-label]")!.textContent = local ? "Alamat lokal" : "Alamat sesi";
+  card.querySelector("[data-address]")!.textContent = cable ? "Loopback USB" : local ? phone.ip : "Relay";
   (card.querySelector("[data-mirror]") as HTMLAnchorElement).onclick = () => selectMirror(phone.device);
   (card.querySelector("[data-disconnect]") as HTMLButtonElement).onclick = () => {
     el("device-status").hidden = true;
@@ -152,6 +158,10 @@ function render(state: Snapshot) {
   window.dispatchEvent(new Event("hibiki-devices"));
 
   el("usb-status").textContent = state.usb;
+  // Keep an address the user is still typing, or one that was refused.
+  if (!relayEdited) relayUrl.value = state.relay.url ?? "";
+  el("relay-off").hidden = !state.relay.url;
+  el("relay-status").textContent = state.relay.status || "Tidak aktif. HP hanya terhubung lewat Wi-Fi yang sama atau kabel USB.";
   el("trusted-count").textContent = String(entries.length);
   el("no-devices").hidden = entries.length > 0;
   document.querySelector("#perangkat .device-list")!.replaceChildren(
@@ -193,6 +203,16 @@ function render(state: Snapshot) {
 if (isTauri()) {
   refresh.onclick = () => command("invite");
   address.onchange = () => command("invite", {ip: address.value});
+  const saveRelay = (url: string) => {
+    relayEdited = false;
+    command("relay", {url});
+  };
+  relayUrl.oninput = () => relayEdited = true;
+  relay.onsubmit = event => {
+    event.preventDefault();
+    saveRelay(relayUrl.value);
+  };
+  el("relay-off").onclick = () => saveRelay("");
   const onPage = () => {
     if (location.hash !== "#perangkat") return command("cancel");
     command("status");

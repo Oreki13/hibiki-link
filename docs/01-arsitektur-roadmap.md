@@ -2,7 +2,7 @@
 
 ## Hibiki Link
 
-Hibiki Link meneruskan notifikasi Android ke Windows. Pengguna bisa menampilkan layar HP dan mengendalikannya dari desktop. Kedua perangkat terhubung langsung tanpa akun atau server cloud.
+Hibiki Link meneruskan notifikasi Android ke Windows. Pengguna bisa menampilkan layar HP dan mengendalikannya dari desktop. Kedua perangkat terhubung langsung tanpa akun atau server cloud. Untuk notifikasi di jaringan berbeda, pengguna dapat menjalankan [relay](../relay/README.md) sendiri. Relay hanya meneruskan byte terenkripsi.
 
 > **Koneksi USB** · USB debugging wajib untuk mode kabel. Gunakan ADB reverse melalui USB fisik. Dengan Wi-Fi dan data seluler dimatikan, pengguna tetap bisa melakukan pairing, menerima notifikasi, membuka mirror, dan mengendalikan HP setelah memberikan izin. Mode Wi-Fi tidak memerlukan ADB.
 

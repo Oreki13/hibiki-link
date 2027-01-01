@@ -41,6 +41,12 @@ APK tersimpan di `build/app/outputs/flutter-apk/app-debug.apk`.
 
 Kotlin menangani WSS, Android Keystore, listener dan layanan koneksi. Flutter mengelola navigasi dan pemindai. Jika Android menghentikan proses atau HP dimulai ulang, buka aplikasi dan pilih **Hubungkan**. IP manual dan penemuan perangkat dengan mDNS belum aktif.
 
+## Notifikasi dari jaringan lain
+
+Jika [relay aktif di PC](../desktop/README.md#notifikasi-saat-hp-di-jaringan-lain), sambungkan HP sekali lewat Wi-Fi yang sama atau kabel USB. Setelah itu HP tetap meneruskan notifikasi dari data seluler atau Wi-Fi lain. Status menampilkan **Internet lewat relay**. HP selalu mencoba kabel dan Wi-Fi lebih dulu, jadi perpindahan ke relay memerlukan beberapa detik. Pilihan aplikasi dan **Sertakan isi pesan** sama untuk semua jalur. Mirror tidak tersedia lewat relay.
+
+HP mempertahankan koneksi ke relay selama layanan berjalan, sehingga baterai dan kuota terpakai lebih banyak daripada di Wi-Fi rumah. Pilih **Putuskan** jika tidak diperlukan. Jika HP kembali ke rumah tetapi masih memakai relay, pilih **Putuskan** lalu **Hubungkan**.
+
 ## Kabel USB
 
 Aktifkan **Opsi pengembang → USB debugging**, sambungkan kabel data ke PC yang menjalankan Hibiki Link dan setujui sidik jari RSA PC. Setelah desktop menampilkan **Kabel USB siap**, pilih **Hubungkan** atau pindai QR. Aplikasi mencoba kabel lebih dulu, lalu Wi-Fi. Status menampilkan **Kabel USB · ADB reverse** saat tersambung lewat kabel. Wi-Fi dan data seluler boleh mati. Mirror memakai encoder H.264 HP. Audio dan kendali meminta izin yang sama seperti Wi-Fi. Mencabut kabel memutus sesi dan aplikasi mencoba menyambung kembali lewat Wi-Fi.
@@ -111,6 +117,8 @@ adb shell "svc wifi enable; svc data enable"
 # 11
 adb shell cmd notification disallow_listener dev.gunzho.hibiki/dev.gunzho.hibiki.PhoneNotifications
 ```
+
+Untuk menguji relay, tambahkan `$env:HIBIKI_TEST_RELAY = '1'`. Server uji menjalankan relay sendiri di port 8787. Dua detik setelah pairing, port Wi-Fi ditutup dan semua sesi berikutnya harus lewat relay, termasuk pencabutan akses. Bisa digabung dengan uji notifikasi. Emulator memakai `ws://10.0.2.2:8787`, yang hanya diizinkan di build debug.
 
 Untuk menguji video, bangun frontend desktop dengan `npm.cmd run build` di `desktop`. Jalankan server uji dari `desktop/src-tauri` seperti di bawah ini, lalu jalankan perintah Flutter yang sama. Sesuaikan IP dengan adaptor Windows. Emulator mengakses WSS lewat alias loopback 10.0.2.2, sedangkan WebRTC memakai IP adaptor Windows yang dapat dijangkau emulator.
 

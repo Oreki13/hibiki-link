@@ -5,11 +5,13 @@ export interface Profile {
   bitrate_bps: number;
 }
 
+export type Transport = "wifi" | "usb" | "relay";
+
 export interface Phone {
   id: string;
   ip: string;
   device: string;
-  transport: "wifi" | "usb";
+  transport: Transport;
   battery?: { level: number; charging: boolean } | null;
   capabilities: { profiles: Profile[]; codecs: string[]; adb?: boolean } | null;
 }
@@ -19,7 +21,10 @@ export const muteMirrorKey = "notifications.muteMirror";
 // Per-phone choices shared between the dashboard and the mirror window through storage events.
 // Quality is kept per phone and transport.
 export const preference = (phone: Phone, kind: string = phone.transport) => `mirror.${kind}.${phone.device}`;
-export const transportLabel = (phone: Phone | null) => !phone ? "Terputus" : phone.transport === "usb" ? "Kabel USB" : "Wi-Fi lokal";
+const labels = {wifi: "Wi-Fi lokal", usb: "Kabel USB", relay: "Internet lewat relay"};
+const names = {wifi: "Wi-Fi", usb: "USB", relay: "Internet"};
+export const transportLabel = (phone: Phone | null) => phone ? labels[phone.transport] : "Terputus";
+export const transportName = (transport: Transport) => names[transport];
 export const wantsControl = (phone: Phone) => localStorage.getItem(preference(phone, "control")) === "remote";
 export function selected(phone: Phone) {
   const { profiles, codecs } = phone.capabilities!;

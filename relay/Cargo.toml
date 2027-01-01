@@ -1,0 +1,18 @@
+[package]
+name = "hibiki-relay"
+version = "0.1.0"
+edition = "2024"
+description = "Relay Hibiki Link untuk HP dan PC di jaringan berbeda"
+license = "MPL-2.0"
+publish = false
+
+[dependencies]
+anyhow = "1"
+futures-util = "0.3"
+hex = "0.4"
+rand = "0.9"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.11"
+tokio = { version = "1", features = ["net", "sync", "macros", "time", "rt-multi-thread"] }
+tokio-tungstenite = "0.28"

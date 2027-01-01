@@ -63,6 +63,16 @@ Aktifkan **Pengaturan Desktop → Senyapkan popup saat mirror aktif** untuk meny
 
 Popup tidak muncul saat aplikasi layar penuh, presentasi, saat Windows terkunci, atau bila notifikasi Hibiki Link dimatikan di **Pengaturan → Sistem → Notifikasi**. Popup ditutup ketika Windows terkunci atau tidur, dan belum tentu mengikuti mode Jangan Ganggu Windows 11. Popup pertama setelah semua jendela Hibiki Link tertutup perlu menyalakan WebView2, sekitar 0,5 detik pada build debug. Pencarian perangkat lewat mDNS belum tersedia.
 
+### Notifikasi saat HP di jaringan lain
+
+1. Jalankan [relay](../relay/README.md) di server yang bisa dijangkau dari internet.
+2. Buka **Pengaturan → Koneksi Beda Jaringan**, isi alamatnya, misalnya `wss://relay.contoh.com`, lalu pilih **Simpan**. Tunggu status **Terhubung ke relay**.
+3. Sambungkan setiap HP sekali lewat Wi-Fi yang sama atau kabel USB. HP menyimpan alamat dan kode relay dari sesi itu. Tidak perlu memindai QR lagi.
+
+Setelah itu HP memakai relay hanya jika PC tidak terjangkau lewat USB atau Wi-Fi. Kartu HP menampilkan **Internet lewat relay**. Notifikasi berjalan seperti biasa, sedangkan mirror dan pairing tetap memerlukan jaringan lokal atau kabel. PC tidak perlu membuka port di router.
+
+Menyimpan atau mematikan relay menyambungkan ulang semua HP dan menghentikan mirror yang sedang berjalan. Mengganti alamat relay membuat kode baru, jadi ulangi langkah 3. **Matikan** menghapus alamat dan kodenya. Mencabut akses HP juga mencabut izinnya di relay.
+
 ### Kabel USB
 
 Pasang Android SDK Platform Tools. Hibiki Link memakai server ADB yang sedang berjalan, misalnya milik Android Studio atau scrcpy. Jika belum ada, Hibiki Link menjalankan `adb.exe` dari PATH, lalu `ANDROID_HOME`, `ANDROID_SDK_ROOT` atau `%LOCALAPPDATA%\Android\Sdk\platform-tools`. Aktifkan USB debugging di HP, sambungkan kabel data, dan setujui PC ini. Status ADB tampil di **Perangkat & pairing**. Desktop memasang ADB reverse untuk port 27183 dan 27184 secara otomatis dan menghapusnya saat **Keluar**.

@@ -6,6 +6,7 @@ mod inbox;
 mod mirror;
 mod pairing;
 mod popup;
+mod relay;
 mod server;
 mod toast;
 mod tray;
@@ -58,6 +59,7 @@ fn main() -> tauri::Result<()> {
             hub.lock().unwrap().notify_toast = Some(toast::worker(app.handle().clone()));
             pairing::Hub::resume(&hub);
             usb::start(&hub);
+            relay::start(&hub);
             app.manage(hub);
             Ok(())
         })

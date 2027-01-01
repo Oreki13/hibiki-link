@@ -55,6 +55,14 @@ void main() {
     await wifi.invokeMethod('approve', state.request);
     await waitFor('connected');
     final desktop = state.devices.single;
+    const relay = bool.fromEnvironment('RELAY_TEST');
+    if (relay) {
+      // The desktop closes its Wi-Fi port, as if the phone had left that network.
+      for (var i = 0; i < 300 && !state.relay; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(state.relay, isTrue);
+    }
     const mirror = bool.fromEnvironment('MIRROR_TEST');
     const adb = bool.fromEnvironment('ADB_TEST');
     const audio = bool.fromEnvironment('AUDIO_TEST');
@@ -244,6 +252,10 @@ void main() {
     for (var i = 0; i < 100 && state.error == null; i++) {
       await tester.pump(const Duration(milliseconds: 100));
     }
-    expect(state.error, contains('sudah digunakan'));
+    // Pairing never goes through the relay.
+    expect(
+      state.error,
+      contains(relay ? 'Desktop tidak terjangkau' : 'sudah digunakan'),
+    );
   });
 }

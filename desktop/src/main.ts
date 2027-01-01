@@ -2,7 +2,7 @@ import { getVersion } from "@tauri-apps/api/app";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { connectedPhones } from "./pairing";
-import { muteMirrorKey } from "./quality";
+import { muteMirrorKey, transportName } from "./quality";
 
 function showPage() {
   const current = ["#perangkat", "#daftar-perangkat", "#mirror", "#pengaturan"].includes(location.hash)
@@ -89,7 +89,7 @@ const notificationId = (item: PhoneNotification) => JSON.stringify([item.device,
 
 function sourceLabel(device: string) {
   const entry = connectedPhones.get(device);
-  return entry ? entry.name + " · " + (entry.phone.transport === "usb" ? "USB" : "Wi-Fi") : "HP Android";
+  return entry ? entry.name + " · " + transportName(entry.phone.transport) : "HP Android";
 }
 
 function notificationCard(item: PhoneNotification) {

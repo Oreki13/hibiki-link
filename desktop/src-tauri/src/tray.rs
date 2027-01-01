@@ -62,10 +62,10 @@ fn rows(hub: &pairing::Hub, quiet: bool) -> Vec<Row> {
                 .get(&phone.device)
                 .cloned()
                 .unwrap_or_else(|| "HP".into()),
-            transport: if phone.transport == Transport::Usb {
-                "USB"
-            } else {
-                "Wi-Fi"
+            transport: match phone.transport {
+                Transport::Usb => "USB",
+                Transport::Relay => "Internet",
+                _ => "Wi-Fi",
             },
             battery: phone.battery.as_ref().map(|b| (b.level, b.charging)),
             session: (!phone.capabilities.is_null()).then(|| phone.id.clone()),

@@ -4,4 +4,6 @@
          to allow setting breakpoints, to provide hot reload, etc.
     -->
     <uses-permission android:name="android.permission.INTERNET"/>
+    <!-- The relay in emulator tests runs on the development PC without a certificate. -->
+    <application android:networkSecurityConfig="@xml/debug_network" />
 </manifest>
